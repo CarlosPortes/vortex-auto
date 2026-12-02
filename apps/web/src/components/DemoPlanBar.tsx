@@ -16,7 +16,7 @@ interface DemoPlanBarProps {
 }
 
 export const DemoPlanBar: React.FC<DemoPlanBarProps> = ({ onAbrirGestaoOficinas }) => {
-  const { planoAtivo, comFotos, setPlanoAtivo, setComFotos, infoPlano } = useDemoPlan();
+  const { planoAtivo, setPlanoAtivo, infoPlano } = useDemoPlan();
   const [modalComparativo, setModalComparativo] = useState(false);
 
   return (
@@ -150,41 +150,24 @@ export const DemoPlanBar: React.FC<DemoPlanBarProps> = ({ onAbrirGestaoOficinas 
           </button>
         </div>
 
-        {/* Direita: Switcher de Fotos (Add-on) + Botão de Comparativo */}
+        {/* Direita: Selo Fotos Inclusas + Botão de Comparativo */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {/* Toggle de Fotos */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
-              background: 'var(--bg-subtle)',
-              padding: '4px 12px',
+              gap: '6px',
+              background: 'rgba(16, 185, 129, 0.12)',
+              padding: '5px 12px',
               borderRadius: '10px',
-              border: '1px solid var(--border-subtle)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              color: '#10b981',
+              fontSize: '0.75rem',
+              fontWeight: 700,
             }}
           >
-            <Camera size={15} color={comFotos ? 'var(--primary)' : 'var(--text-muted)'} />
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Fotos:</span>
-            <button
-              type="button"
-              onClick={() => setComFotos(!comFotos)}
-              style={{
-                background: comFotos ? 'var(--primary-glow)' : 'var(--bg-subtle)',
-                border: `1px solid ${comFotos ? 'var(--primary)' : 'var(--border-subtle)'}`,
-                color: comFotos ? 'var(--primary)' : 'var(--text-muted)',
-                borderRadius: '6px',
-                padding: '3px 8px',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-              }}
-            >
-              {comFotos ? '📸 Com Fotos (Add-on)' : '🚫 Sem Fotos'}
-            </button>
+            <Camera size={14} />
+            Fotos Inclusas em Todos os Planos
           </div>
 
           {/* Botão de Comparativo de Planos */}
@@ -413,17 +396,17 @@ export const DemoPlanBar: React.FC<DemoPlanBarProps> = ({ onAbrirGestaoOficinas 
                   {/* Linha 8: Fotos */}
                   <tr style={{ background: 'rgba(56, 189, 248, 0.05)' }}>
                     <td style={{ padding: '12px 14px', fontWeight: 700, color: '#38bdf8' }}>
-                      📸 Vistoria Fotográfica do Veículo & Peças
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Resguardo jurídico contra danos prévios</div>
+                      📸 Vistoria Fotográfica em Todo o Processo
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Anexo de fotos da recepção até a entrega</div>
                     </td>
                     <td style={{ textAlign: 'center', padding: '12px 14px', borderLeft: '1px solid var(--border-subtle)' }}>
-                      <span className="badge badge-secondary" style={{ fontSize: '0.7rem' }}>Opcional / Add-on</span>
+                      <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>Incluso</span>
                     </td>
                     <td style={{ textAlign: 'center', padding: '12px 14px', borderLeft: '1px solid var(--border-subtle)' }}>
-                      <span className="badge badge-amber" style={{ fontSize: '0.7rem' }}>Incluso (Até 5GB)</span>
+                      <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>Incluso</span>
                     </td>
                     <td style={{ textAlign: 'center', padding: '12px 14px', borderLeft: '1px solid var(--border-subtle)' }}>
-                      <span className="badge badge-blue" style={{ fontSize: '0.7rem' }}>Incluso em Alta Resolução</span>
+                      <span className="badge badge-green" style={{ fontSize: '0.7rem' }}>Incluso</span>
                     </td>
                   </tr>
                 </tbody>

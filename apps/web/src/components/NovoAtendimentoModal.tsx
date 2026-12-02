@@ -15,8 +15,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { Cliente, Veiculo, ServicoCatalogo } from '../types';
-import { useDemoPlan } from '../context/DemoPlanContext';
-import { obterCatalogoServicos } from './CatalogoServicosModal';
+import { obterCatalogoServicos, salvarCatalogoServicos } from './CatalogoServicosModal';
 
 interface NovoAtendimentoModalProps {
   onClose: () => void;
@@ -24,7 +23,6 @@ interface NovoAtendimentoModalProps {
 }
 
 export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onClose, onSuccess }) => {
-  const { comFotos } = useDemoPlan();
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [loadingListas, setLoadingListas] = useState(true);
@@ -33,7 +31,7 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
   const [modalidadeObjeto, setModalidadeObjeto] = useState<'VEICULO' | 'BANCADA'>('VEICULO');
   const [objetoBancadaNome, setObjetoBancadaNome] = useState('');
   const [objetoBancadaTipo] = useState('Ferramenta de Trabalho (Rastelo, Foice, Enxada)');
-  const [catalogoServicos] = useState<ServicoCatalogo[]>(() => obterCatalogoServicos());
+  const [catalogoServicos, setCatalogoServicos] = useState<ServicoCatalogo[]>(() => obterCatalogoServicos());
   const [servicoCatalogoId, setServicoCatalogoId] = useState<string>('');
   const [valorServicoInicial, setValorServicoInicial] = useState<number>(45);
   const [gerarOSImediata, setGerarOSImediata] = useState<boolean>(false);
@@ -64,11 +62,37 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
   const [novoVeiCor, setNovoVeiCor] = useState('Prata');
   const [salvandoNovoVei, setSalvandoNovoVei] = useState(false);
 
-  // Fotos da Vistoria (Disponível quando o Módulo/Add-on de Fotos estiver ativo)
-  const [fotosVistoria, setFotosVistoria] = useState<{ id: string; label: string; url: string }[]>([
-    { id: '1', label: 'Dianteira / Placa', url: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=300&q=80' },
-    { id: '2', label: 'Odômetro / Painel', url: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=300&q=80' },
-  ]);
+  // Fotos de Entrada / Vistoria (Disponível em todos os planos — salvo diretamente no PostgreSQL)
+  const [fotosVistoria, setFotosVistoria] = useState<{ id: string; label: string; url: string }[]>([]);
+  const [legendaFotoEntrada, setLegendaFotoEntrada] = useState('');
+
+  const handleUploadFotoEntrada = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    Array.from(files).forEach((file, idx) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFotosVistoria((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${idx}`,
+            label:
+              legendaFotoEntrada.trim() ||
+              (modalidadeObjeto === 'BANCADA' ? 'Foto de Entrada da Ferramenta/Peça' : `Vistoria de Entrada #${prev.length + 1}`),
+            url: reader.result as string,
+          },
+        ]);
+      };
+      reader.readAsDataURL(file);
+    });
+    setLegendaFotoEntrada('');
+    e.target.value = '';
+  };
+
+  const handleRemoverFotoEntrada = (id: string) => {
+    setFotosVistoria((prev) => prev.filter((f) => f.id !== id));
+  };
 
   // Checklist
   const [temEstepe, setTemEstepe] = useState(true);
@@ -85,9 +109,10 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
 
   const carregarDados = async () => {
     setLoadingListas(true);
-    const [resCli, resVei] = await Promise.all([
+    const [resCli, resVei, resCat] = await Promise.all([
       apiRequest<Cliente[]>('/clientes'),
       apiRequest<Veiculo[]>('/veiculos'),
+      apiRequest<ServicoCatalogo[]>('/os/catalogo-servicos'),
     ]);
 
     if (resCli.sucesso && resCli.dados) {
@@ -102,6 +127,11 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
       if (resVei.dados.length > 0) {
         setVeiculoId(resVei.dados[0].id);
       }
+    }
+
+    if (resCat.sucesso && Array.isArray(resCat.dados) && resCat.dados.length > 0) {
+      setCatalogoServicos(resCat.dados);
+      salvarCatalogoServicos(resCat.dados);
     }
     setLoadingListas(false);
   };
@@ -218,7 +248,7 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
           anoModelo: new Date().getFullYear(),
           cor: objetoBancadaTipo,
           combustivel: 'N/A',
-          categoriaCodigo: 'UTILITARIO',
+          categoriaCodigo: 'OUTRO',
         }),
       });
 
@@ -247,6 +277,26 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
         temManualChaveReserva: modalidadeObjeto === 'BANCADA' ? false : temManualChaveReserva,
       }),
     });
+
+    if (res.sucesso && res.dados?.id) {
+      const atendId = res.dados.id;
+
+      // Persistir todas as fotos anexadas na recepção diretamente no banco PostgreSQL
+      if (fotosVistoria.length > 0) {
+        await Promise.all(
+          fotosVistoria.map((foto) =>
+            apiRequest(`/atendimentos/${atendId}/fotos`, {
+              method: 'POST',
+              body: JSON.stringify({
+                etapa: 'RECEPCAO',
+                legenda: foto.label,
+                url: foto.url,
+              }),
+            })
+          )
+        );
+      }
+    }
 
     if (res.sucesso && res.dados?.id && (gerarOSImediata || modalidadeObjeto === 'BANCADA')) {
       const atendId = res.dados.id;
@@ -730,114 +780,115 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
               </div>
             </div>
 
-            {/* Seção Condicional de Fotos da Vistoria */}
-            {comFotos ? (
-              <div
-                style={{
-                  background: 'rgba(56, 189, 248, 0.05)',
-                  border: '1px solid rgba(56, 189, 248, 0.3)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Camera size={16} /> Vistoria Fotográfica Digital (Add-on de Fotos Ativo)
-                  </div>
-                  <span className="badge badge-blue" style={{ fontSize: '0.68rem' }}>
-                    Resguardo Jurídico
-                  </span>
+            {/* Seção de Fotos da Entrada / Vistoria (Disponível em Todos os Planos) */}
+            <div
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid rgba(14, 165, 233, 0.35)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '14px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Camera size={16} /> Fotos de Entrada / Vistoria ({fotosVistoria.length})
                 </div>
+                <input
+                  type="text"
+                  value={legendaFotoEntrada}
+                  onChange={(e) => setLegendaFotoEntrada(e.target.value)}
+                  placeholder="Legenda da próxima foto (opcional)..."
+                  className="input-field"
+                  style={{ width: '240px', padding: '5px 10px', fontSize: '0.76rem' }}
+                />
+              </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
-                  {fotosVistoria.map((f) => (
-                    <div
-                      key={f.id}
-                      style={{
-                        position: 'relative',
-                        borderRadius: '8px',
-                        overflow: 'hidden',
-                        border: '1px solid var(--border-subtle)',
-                        background: '#000',
-                        height: '90px',
-                      }}
-                    >
-                      <img src={f.url} alt={f.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      <div
-                        style={{
-                          position: 'absolute',
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          background: 'rgba(0,0,0,0.7)',
-                          color: '#fff',
-                          fontSize: '0.65rem',
-                          padding: '2px 4px',
-                          textAlign: 'center',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {f.label}
-                      </div>
-                    </div>
-                  ))}
-
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '10px' }}>
+                {fotosVistoria.map((f) => (
                   <div
+                    key={f.id}
                     style={{
-                      height: '90px',
-                      border: '1px dashed rgba(56, 189, 248, 0.4)',
+                      position: 'relative',
                       borderRadius: '8px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px',
-                      background: 'rgba(255,255,255,0.01)',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.7rem',
-                      cursor: 'pointer',
-                    }}
-                    onClick={() => {
-                      const novaFoto = {
-                        id: String(Date.now()),
-                        label: 'Lataria Lateral',
-                        url: 'https://images.unsplash.com/photo-1617814076367-b759c7d7e738?auto=format&fit=crop&w=300&q=80',
-                      };
-                      setFotosVistoria([...fotosVistoria, novaFoto]);
+                      overflow: 'hidden',
+                      border: '1px solid var(--border-subtle)',
+                      background: '#000',
+                      height: '92px',
                     }}
                   >
-                    <UploadCloud size={18} color="#38bdf8" />
-                    <span>+ Anexar Foto</span>
+                    <img src={f.url} alt={f.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoverFotoEntrada(f.id)}
+                      style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: 'rgba(239, 68, 68, 0.9)',
+                        color: '#ffffff',
+                        fontSize: '0.68rem',
+                        cursor: 'pointer',
+                      }}
+                      title="Remover foto"
+                    >
+                      ✕
+                    </button>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        background: 'rgba(0,0,0,0.72)',
+                        color: '#fff',
+                        fontSize: '0.64rem',
+                        padding: '2px 4px',
+                        textAlign: 'center',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {f.label}
+                    </div>
                   </div>
-                </div>
+                ))}
+
+                <label
+                  style={{
+                    height: '92px',
+                    border: '1.5px dashed rgba(14, 165, 233, 0.5)',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    background: 'var(--bg-card)',
+                    color: 'var(--primary)',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                    padding: '6px',
+                  }}
+                >
+                  <UploadCloud size={18} color="var(--primary)" />
+                  <span>+ Anexar / Tirar Foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleUploadFotoEntrada}
+                    style={{ display: 'none' }}
+                  />
+                </label>
               </div>
-            ) : (
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px dashed var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '10px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '0.78rem',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Camera size={15} color="var(--text-muted)" />
-                  <span>
-                    Módulo de Fotos <strong>desativado</strong> para este pacote (otimiza custos de nuvem).
-                  </span>
-                </div>
-                <span className="badge badge-gray" style={{ fontSize: '0.68rem' }}>
-                  Opcional / Add-on
-                </span>
-              </div>
-            )}
+            </div>
 
 
             {/* Botões */}

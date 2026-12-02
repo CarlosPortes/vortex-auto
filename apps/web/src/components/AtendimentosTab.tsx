@@ -30,6 +30,7 @@ export const AtendimentosTab: React.FC<AtendimentosTabProps> = ({ onIrParaClient
   const [showModal, setShowModal] = useState(false);
   const [atendimentoSelecionado, setAtendimentoSelecionado] = useState<Atendimento | null>(null);
   const [subAbaInicial, setSubAbaInicial] = useState<
+    | 'FOTOS'
     | 'DIAGNOSTICO'
     | 'ORCAMENTOS'
     | 'APROVACAO'
@@ -74,6 +75,7 @@ export const AtendimentosTab: React.FC<AtendimentosTabProps> = ({ onIrParaClient
   const handleAbrirDetalhes = (
     atend: Atendimento,
     subAba:
+      | 'FOTOS'
       | 'DIAGNOSTICO'
       | 'ORCAMENTOS'
       | 'APROVACAO'

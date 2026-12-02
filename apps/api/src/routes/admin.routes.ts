@@ -42,6 +42,62 @@ export async function adminRoutes(app: FastifyInstance) {
   });
 
   /**
+   * PUT /api/admin/empresa
+   * Atualiza os dados cadastrais e logotipo da própria oficina ativa (restrito a EMPRESA_GERENCIAR / ADMIN_GERAL / GESTOR)
+   */
+  app.put(
+    '/empresa',
+    { preHandler: [exigirPermissao(PermissaoAcesso.EMPRESA_GERENCIAR)] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const tenant = request.tenant!;
+      const body = request.body as {
+        razaoSocial?: string;
+        nomeFantasia?: string;
+        telefone?: string;
+        cidade?: string;
+        uf?: string;
+        logoUrl?: string | null;
+      };
+
+      const empresaAtual = await prisma.empresa.findUnique({ where: { id: tenant.empresaId } });
+      if (!empresaAtual) {
+        return reply.status(404).send({ sucesso: false, mensagem: 'Oficina não encontrada.' });
+      }
+
+      const dataUpdate: any = {};
+      if (body.razaoSocial && body.razaoSocial.trim()) dataUpdate.razaoSocial = body.razaoSocial.trim();
+      if (body.nomeFantasia !== undefined) dataUpdate.nomeFantasia = body.nomeFantasia.trim() || empresaAtual.razaoSocial;
+      if (body.telefone && body.telefone.trim()) dataUpdate.telefone = body.telefone.trim();
+      if (body.cidade && body.cidade.trim()) dataUpdate.cidade = body.cidade.trim();
+      if (body.uf && body.uf.trim()) dataUpdate.uf = body.uf.trim().toUpperCase().slice(0, 2);
+      if (body.logoUrl !== undefined) dataUpdate.logoUrl = body.logoUrl || null;
+
+      const atualizada = await prisma.empresa.update({
+        where: { id: tenant.empresaId },
+        data: dataUpdate,
+      });
+
+      await AuditoriaService.registrar({
+        empresaId: tenant.empresaId,
+        unidadeId: tenant.unidadeId,
+        usuarioId: tenant.usuarioId,
+        operacao: TipoOperacaoAuditoria.ALTERACAO,
+        entidade: 'Empresa',
+        entidadeId: atualizada.id,
+        detalhes: { razaoSocial: atualizada.razaoSocial, nomeFantasia: atualizada.nomeFantasia },
+        ipOrigem: request.ip,
+        userAgent: request.headers['user-agent'],
+      });
+
+      return reply.send({
+        sucesso: true,
+        mensagem: 'Dados da oficina atualizados com sucesso!',
+        dados: atualizada,
+      });
+    }
+  );
+
+  /**
    * GET /api/admin/usuarios
    * Lista colaboradores da oficina ativa (HU-004)
    */
@@ -113,6 +169,7 @@ export async function adminRoutes(app: FastifyInstance) {
       }
 
       const { nome, email, senha, perfis } = parseResult.data;
+      const alcadaDescontoBody = Number((request.body as any)?.alcadaDesconto ?? 0);
 
       // Buscar ou criar usuário
       let usuario = await prisma.usuario.findUnique({ where: { email } });
@@ -151,6 +208,7 @@ export async function adminRoutes(app: FastifyInstance) {
           empresaId: tenant.empresaId,
           unidadeId: tenant.unidadeId,
           ativo: true,
+          alcadaDesconto: Math.max(0, Math.min(100, alcadaDescontoBody)),
         },
       });
 
@@ -189,6 +247,89 @@ export async function adminRoutes(app: FastifyInstance) {
           nome: usuario.nome,
           email: usuario.email,
         },
+      });
+    }
+  );
+
+  /**
+   * PUT /api/admin/usuarios/:vinculoId
+   * Atualiza perfis de acesso, alçada de desconto, status (ativo/inativo) ou senha de um colaborador da oficina
+   */
+  app.put(
+    '/usuarios/:vinculoId',
+    { preHandler: [exigirPermissao(PermissaoAcesso.USUARIO_GERENCIAR)] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const tenant = request.tenant!;
+      const { vinculoId } = request.params as { vinculoId: string };
+      const body = request.body as {
+        nome?: string;
+        ativo?: boolean;
+        alcadaDesconto?: number;
+        perfis?: string[];
+        novaSenha?: string;
+      };
+
+      const vinculo = await prisma.vinculoUsuarioEmpresa.findFirst({
+        where: { id: vinculoId, empresaId: tenant.empresaId },
+        include: { usuario: true },
+      });
+
+      if (!vinculo) {
+        return reply.status(404).send({ sucesso: false, mensagem: 'Colaborador não encontrado nesta oficina.' });
+      }
+
+      await prisma.$transaction(async (tx) => {
+        if (body.nome?.trim() || (body.novaSenha && body.novaSenha.length >= 6)) {
+          const userUpdate: any = {};
+          if (body.nome?.trim()) userUpdate.nome = body.nome.trim();
+          if (body.novaSenha && body.novaSenha.length >= 6) {
+            userUpdate.senhaHash = await bcrypt.hash(body.novaSenha, 10);
+          }
+          await tx.usuario.update({ where: { id: vinculo.usuarioId }, data: userUpdate });
+        }
+
+        const vincUpdate: any = {};
+        if (body.ativo !== undefined) vincUpdate.ativo = Boolean(body.ativo);
+        if (body.alcadaDesconto !== undefined) {
+          vincUpdate.alcadaDesconto = Math.max(0, Math.min(100, Number(body.alcadaDesconto) || 0));
+        }
+        if (Object.keys(vincUpdate).length > 0) {
+          await tx.vinculoUsuarioEmpresa.update({ where: { id: vinculo.id }, data: vincUpdate });
+        }
+
+        if (Array.isArray(body.perfis) && body.perfis.length > 0) {
+          await tx.vinculoPerfil.deleteMany({ where: { vinculoId: vinculo.id } });
+          for (const codigoPerfil of body.perfis) {
+            const perfil = await tx.perfil.findUnique({ where: { codigo: codigoPerfil } });
+            if (perfil) {
+              await tx.vinculoPerfil.create({
+                data: { vinculoId: vinculo.id, perfilId: perfil.id },
+              });
+            }
+          }
+        }
+      });
+
+      await AuditoriaService.registrar({
+        empresaId: tenant.empresaId,
+        unidadeId: tenant.unidadeId,
+        usuarioId: tenant.usuarioId,
+        operacao: TipoOperacaoAuditoria.ALTERACAO,
+        entidade: 'VinculoUsuarioEmpresa',
+        entidadeId: vinculo.id,
+        detalhes: {
+          usuarioEmail: vinculo.usuario.email,
+          perfis: body.perfis,
+          ativo: body.ativo,
+          alcadaDesconto: body.alcadaDesconto,
+        },
+        ipOrigem: request.ip,
+        userAgent: request.headers['user-agent'],
+      });
+
+      return reply.send({
+        sucesso: true,
+        mensagem: 'Permissões e dados do colaborador atualizados com sucesso!',
       });
     }
   );
@@ -233,10 +374,10 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/oficinas', async (request: FastifyRequest, reply: FastifyReply) => {
     const tenant = request.tenant!;
 
-    if (!tenant.superAdmin && !tenant.perfis.includes(PerfilAcesso.ADMIN_GERAL)) {
+    if (!tenant.superAdmin) {
       return reply.status(403).send({
         sucesso: false,
-        mensagem: 'Acesso restrito ao Administrador da Plataforma.',
+        mensagem: 'Acesso restrito ao Administrador da Plataforma (SuperAdmin).',
       });
     }
 
@@ -346,7 +487,7 @@ export async function adminRoutes(app: FastifyInstance) {
       logoUrl?: string | null;
     };
 
-    if (!tenant.superAdmin && !tenant.perfis.includes(PerfilAcesso.ADMIN_GERAL)) {
+    if (!tenant.superAdmin) {
       return reply.status(403).send({
         sucesso: false,
         mensagem: 'Permissão insuficiente para alterar plano de oficina.',
@@ -425,7 +566,7 @@ export async function adminRoutes(app: FastifyInstance) {
   app.post('/oficinas', async (request: FastifyRequest, reply: FastifyReply) => {
     const tenant = request.tenant!;
 
-    if (!tenant.superAdmin && !tenant.perfis.includes(PerfilAcesso.ADMIN_GERAL)) {
+    if (!tenant.superAdmin) {
       return reply.status(403).send({
         sucesso: false,
         mensagem: 'Apenas o SuperAdmin pode cadastrar novas oficinas no painel SaaS.',
@@ -476,7 +617,7 @@ export async function adminRoutes(app: FastifyInstance) {
           uf: (body.uf || 'SP').trim().toUpperCase().slice(0, 2),
           logoUrl: body.logoUrl || null,
           planoAssinatura: body.planoAssinatura || 'BASICO',
-          comFotos: Boolean(body.comFotos),
+          comFotos: true,
           ativo: true,
         } as any,
       });

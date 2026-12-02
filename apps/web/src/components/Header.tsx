@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wrench, Building2, User, LogOut, ShieldCheck, Crown } from 'lucide-react';
+import { Wrench, Building2, User, LogOut, ShieldCheck, Crown, Settings } from 'lucide-react';
 import { UserTenantContext } from '../types';
 import { ThemeSelector } from './ThemeSelector';
 
@@ -7,9 +7,17 @@ interface HeaderProps {
   context: UserTenantContext | null;
   onLogout: () => void;
   onAbrirGestaoOficinas?: () => void;
+  onAbrirMinhaOficina?: () => void;
+  onIrInicio?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ context, onLogout, onAbrirGestaoOficinas }) => {
+export const Header: React.FC<HeaderProps> = ({
+  context,
+  onLogout,
+  onAbrirGestaoOficinas,
+  onAbrirMinhaOficina,
+  onIrInicio,
+}) => {
   return (
     <header
       className="glass-panel"
@@ -26,34 +34,64 @@ export const Header: React.FC<HeaderProps> = ({ context, onLogout, onAbrirGestao
       }}
     >
       {/* Brand */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        <div style={{
-          width: '42px',
-          height: '42px',
-          borderRadius: '12px',
-          background: 'linear-gradient(135deg, var(--primary), #2563eb)',
+      <div
+        onClick={onIrInicio}
+        style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          boxShadow: '0 0 20px var(--primary-glow)'
-        }}>
-          <Wrench size={22} color="#ffffff" />
-        </div>
+          gap: '14px',
+          cursor: onIrInicio ? 'pointer' : 'default',
+        }}
+      >
+        {context && !context.superAdmin && context.logoUrl ? (
+          <img
+            src={context.logoUrl}
+            alt={context.razaoSocialEmpresa}
+            style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '12px',
+              objectFit: 'cover',
+              border: '2px solid var(--primary)',
+            }}
+          />
+        ) : (
+          <div style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '12px',
+            background: 'linear-gradient(135deg, var(--primary), #2563eb)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 0 20px var(--primary-glow)'
+          }}>
+            <Wrench size={22} color="#ffffff" />
+          </div>
+        )}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1.35rem', fontWeight: 800, fontFamily: 'var(--font-heading)', letterSpacing: '-0.03em' }}>
-              VORTEX <span style={{ color: 'var(--primary)' }}>AUTO</span>
+            <span style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-heading)', letterSpacing: '-0.03em' }}>
+              {context && !context.superAdmin ? (
+                context.razaoSocialEmpresa
+              ) : (
+                <>
+                  VORTEX <span style={{ color: 'var(--primary)' }}>AUTO</span>
+                </>
+              )}
             </span>
-            <span className="badge badge-blue">MVP v0.1</span>
+            {context?.superAdmin && <span className="badge badge-blue">SuperAdmin</span>}
           </div>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>
-            Plataforma SaaS para Gestão de Oficinas Mecânicas
+          <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+            {context && !context.superAdmin
+              ? 'Gestão de Oficina • Vortex Auto'
+              : 'Plataforma SaaS para Gestão de Oficinas Mecânicas'}
           </span>
         </div>
       </div>
 
-      {/* Tenant Context Indicator (HU-001) + Theme Selector */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+      {/* Tenant Context Indicator + Theme Selector */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <ThemeSelector />
 
         {context && (
@@ -81,41 +119,63 @@ export const Header: React.FC<HeaderProps> = ({ context, onLogout, onAbrirGestao
               </button>
             )}
 
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              background: 'var(--bg-subtle)',
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border-subtle)'
-            }}>
-              {context.logoUrl ? (
-                <img
-                  src={context.logoUrl}
-                  alt={context.razaoSocialEmpresa}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '8px',
-                    objectFit: 'cover',
-                    border: '1px solid var(--primary)',
-                  }}
-                />
-              ) : (
-                <Building2 size={18} color="var(--primary)" />
-              )}
-              <div>
-                <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>{context.razaoSocialEmpresa}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Tenant ID: {context.empresaId.slice(0, 8)}...</div>
+            {onAbrirMinhaOficina && (
+              <button
+                type="button"
+                onClick={onAbrirMinhaOficina}
+                className="btn btn-secondary"
+                title="Dados da Oficina, Logotipo, Usuários e Permissões"
+                style={{
+                  padding: '8px 14px',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                }}
+              >
+                <Settings size={15} color="var(--primary)" />
+                Minha Oficina & Equipe
+              </button>
+            )}
+
+            {context.superAdmin && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                background: 'var(--bg-subtle)',
+                padding: '7px 14px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-subtle)'
+              }}>
+                {context.logoUrl ? (
+                  <img
+                    src={context.logoUrl}
+                    alt={context.razaoSocialEmpresa}
+                    style={{
+                      width: '30px',
+                      height: '30px',
+                      borderRadius: '8px',
+                      objectFit: 'cover',
+                      border: '1px solid var(--primary)',
+                    }}
+                  />
+                ) : (
+                  <Building2 size={18} color="var(--primary)" />
+                )}
+                <div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{context.razaoSocialEmpresa}</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Ambiente Conectado</div>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* User Info */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <div style={{
-                width: '38px',
-                height: '38px',
+                width: '36px',
+                height: '36px',
                 borderRadius: '50%',
                 background: 'var(--primary-glow)',
                 display: 'flex',
@@ -123,17 +183,17 @@ export const Header: React.FC<HeaderProps> = ({ context, onLogout, onAbrirGestao
                 justifyContent: 'center',
                 border: '1px solid var(--border-subtle)'
               }}>
-                <User size={18} color="var(--primary)" />
+                <User size={17} color="var(--primary)" />
               </div>
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '0.86rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   {context.nomeUsuario}
                   <ShieldCheck size={14} color="var(--accent-green)" />
                 </div>
                 <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
-                  {context.perfis.map((p) => (
-                    <span key={p} className="badge badge-purple" style={{ fontSize: '0.65rem', padding: '2px 6px' }}>
-                      {p}
+                  {context.perfis.slice(0, 2).map((p) => (
+                    <span key={p} className="badge badge-purple" style={{ fontSize: '0.62rem', padding: '1px 6px' }}>
+                      {p.replace('_', ' ')}
                     </span>
                   ))}
                 </div>
@@ -143,7 +203,7 @@ export const Header: React.FC<HeaderProps> = ({ context, onLogout, onAbrirGestao
                 onClick={onLogout}
                 className="btn btn-secondary"
                 title="Encerrar Sessão"
-                style={{ padding: '8px', marginLeft: '6px' }}
+                style={{ padding: '8px', marginLeft: '4px' }}
               >
                 <LogOut size={16} />
               </button>

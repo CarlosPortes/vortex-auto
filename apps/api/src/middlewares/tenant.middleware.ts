@@ -190,7 +190,7 @@ export async function tenantMiddleware(request: FastifyRequest, reply: FastifyRe
     logoUrl: (vinculo.empresa as any).logoUrl || null,
     superAdmin: Boolean(vinculo.usuario.superAdmin),
     planoAssinatura,
-    comFotos: Boolean((vinculo.empresa as any).comFotos),
+    comFotos: true, // Fotos habilitadas em todos os planos da plataforma
   };
 }
 

@@ -137,10 +137,16 @@ export async function veiculosRoutes(app: FastifyInstance) {
         });
       }
 
-      // Buscar categoria
-      const categoria = await prisma.categoriaVeiculo.findFirst({
+      // Buscar categoria (com fallback seguro para OUTRO para itens de bancada/ferramentas)
+      let categoria = await prisma.categoriaVeiculo.findFirst({
         where: { codigo: data.categoriaCodigo },
       });
+
+      if (!categoria) {
+        categoria =
+          (await prisma.categoriaVeiculo.findFirst({ where: { codigo: 'OUTRO' } })) ||
+          (await prisma.categoriaVeiculo.findFirst());
+      }
 
       if (!categoria) {
         return reply.status(400).send({

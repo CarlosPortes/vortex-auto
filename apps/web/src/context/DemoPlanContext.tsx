@@ -89,22 +89,14 @@ export const DemoPlanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return 'BASICO'; // Inicializa amigável no plano Básico para surpreender na demo
   });
 
-  const [comFotos, setComFotosState] = useState<boolean>(() => {
-    const salvo = localStorage.getItem('vortex_demo_fotos');
-    return salvo !== null ? salvo === 'true' : false;
-  });
-
+  const [comFotos] = useState<boolean>(true);
   const [empresaAtivaId, setEmpresaAtivaId] = useState<string | null>(null);
 
-  const sincronizarComSessao = (empresaId: string, plano?: PlanoSistema, fotos?: boolean) => {
+  const sincronizarComSessao = (empresaId: string, plano?: PlanoSistema) => {
     setEmpresaAtivaId(empresaId);
     if (plano && ['BASICO', 'INTERMEDIARIO', 'AVANCADO'].includes(plano)) {
       setPlanoAtivoState(plano);
       localStorage.setItem('vortex_demo_plano', plano);
-    }
-    if (fotos !== undefined) {
-      setComFotosState(Boolean(fotos));
-      localStorage.setItem('vortex_demo_fotos', String(Boolean(fotos)));
     }
   };
 
@@ -114,26 +106,24 @@ export const DemoPlanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (persistirNoBanco && empresaAtivaId) {
       apiRequest(`/admin/oficinas/${empresaAtivaId}/plano`, {
         method: 'PATCH',
-        body: JSON.stringify({ planoAssinatura: plano }),
+        body: JSON.stringify({ planoAssinatura: plano, comFotos: true }),
       }).catch(() => {});
     }
   };
 
-  const setComFotos = (ativo: boolean, persistirNoBanco = true) => {
-    setComFotosState(ativo);
-    localStorage.setItem('vortex_demo_fotos', String(ativo));
-    if (persistirNoBanco && empresaAtivaId) {
-      apiRequest(`/admin/oficinas/${empresaAtivaId}/plano`, {
-        method: 'PATCH',
-        body: JSON.stringify({ comFotos: ativo }),
-      }).catch(() => {});
-    }
+  const setComFotos = (_ativo: boolean) => {
+    // Fotos agora são inclusas em todos os planos
   };
 
   // Regra de Abas Permitidas por Plano
   const isAbaPermitida = (aba: string): boolean => {
-    if (aba === 'SUPER_ADMIN_OFICINAS') {
-      return true; // Aba de gestão de oficinas está sempre liberada para o Administrador
+    if (
+      aba === 'SUPER_ADMIN_OFICINAS' ||
+      aba === 'DASHBOARD' ||
+      aba === 'CATALOGO_SERVICOS' ||
+      aba === 'MINHA_OFICINA'
+    ) {
+      return true; // Dashboard, Catálogo de Serviços e Minha Oficina/Equipe estão liberados em todos os planos
     }
 
     if (planoAtivo === 'AVANCADO') {
@@ -141,7 +131,7 @@ export const DemoPlanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     if (planoAtivo === 'INTERMEDIARIO') {
-      // Intermediário vê: Atendimentos, OS, Estoque, Financeiro, Clientes/Veículos
+      // Intermediário vê: Dashboard, Atendimentos, OS, Estoque, Financeiro, Clientes/Veículos, Serviços, Minha Oficina
       const permitidas = [
         'ATENDIMENTOS',
         'ORDENS_SERVICO',
@@ -153,7 +143,7 @@ export const DemoPlanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     if (planoAtivo === 'BASICO') {
-      // Básico vê: Recepção, OS sem estoque, Fechamento/Cobrança e Base de Clientes & Veículos
+      // Básico vê: Dashboard, Recepção/Kanban, OS sem estoque, Financeiro, Clientes/Veículos, Serviços, Minha Oficina
       const permitidas = [
         'ATENDIMENTOS',
         'ORDENS_SERVICO',

@@ -116,6 +116,16 @@ export async function osRoutes(app: FastifyInstance) {
                 },
               },
             },
+            fotos: {
+              select: {
+                id: true,
+                etapa: true,
+                legenda: true,
+                url: true,
+                criadoEm: true,
+              },
+              orderBy: { criadoEm: 'asc' },
+            },
           },
         },
         atividades: {
@@ -181,13 +191,22 @@ export async function osRoutes(app: FastifyInstance) {
           progressoPercent,
         },
         atividades: os.atividades,
-        fotos: (os as any).fotos.map((f: any) => ({
-          id: f.id,
-          etapa: f.etapa,
-          legenda: f.legenda,
-          url: f.url,
-          dataHora: f.criadoEm,
-        })),
+        fotos: (() => {
+          const mapaFotos = new Map<string, any>();
+          for (const f of ((os.atendimento as any).fotos || [])) {
+            mapaFotos.set(f.id, f);
+          }
+          for (const f of ((os as any).fotos || [])) {
+            mapaFotos.set(f.id, f);
+          }
+          return Array.from(mapaFotos.values()).map((f: any) => ({
+            id: f.id,
+            etapa: f.etapa,
+            legenda: f.legenda,
+            url: f.url,
+            dataHora: f.criadoEm,
+          }));
+        })(),
         criadoEm: os.criadoEm,
       };
     });
@@ -360,8 +379,19 @@ export async function osRoutes(app: FastifyInstance) {
           });
         }
 
-        // Vincular reservas de estoque existentes do atendimento a esta OS
+        // Vincular reservas de estoque e fotos existentes do atendimento a esta OS
         await tx.reservaEstoque.updateMany({
+          where: {
+            empresaId: tenant.empresaId,
+            atendimentoId,
+            ordemServicoId: null,
+          },
+          data: {
+            ordemServicoId: os.id,
+          },
+        });
+
+        await tx.fotoOS.updateMany({
           where: {
             empresaId: tenant.empresaId,
             atendimentoId,
@@ -1380,6 +1410,7 @@ export async function osRoutes(app: FastifyInstance) {
     const foto = await prisma.fotoOS.create({
       data: {
         empresaId: tenant.empresaId,
+        atendimentoId: os.atendimentoId,
         ordemServicoId: os.id,
         etapa,
         legenda: legenda?.trim() || `Registro fotográfico (${etapa})`,

@@ -47,14 +47,60 @@ export async function atendimentosRoutes(app: FastifyInstance) {
         veiculo: { include: { categoria: true } },
         usuarioAbertura: { select: { id: true, nome: true } },
         medicao: true,
+        cobranca: {
+          select: {
+            id: true,
+            codigoFormatado: true,
+            status: true,
+            valorTotal: true,
+            valorDesconto: true,
+            valorLiquido: true,
+            valorRecebido: true,
+          },
+        },
+        ordemServico: {
+          select: {
+            id: true,
+            codigoFormatado: true,
+            status: true,
+          },
+        },
+        entrega: {
+          select: {
+            id: true,
+            dataHoraEntrega: true,
+            nomeRecebedor: true,
+          },
+        },
+        _count: {
+          select: {
+            fotos: true,
+            diagnosticos: true,
+          },
+        },
       },
       orderBy: { dataEntrada: 'desc' },
-      take: 50,
+      take: 100,
     });
+
+    const formatados = atendimentos.map((a) => ({
+      ...a,
+      cobranca: a.cobranca
+        ? {
+            ...a.cobranca,
+            valorTotal: Number(a.cobranca.valorTotal),
+            valorDesconto: Number(a.cobranca.valorDesconto),
+            valorLiquido: Number(a.cobranca.valorLiquido),
+            valorRecebido: Number(a.cobranca.valorRecebido),
+            saldoDevedor: Math.max(0, Number(a.cobranca.valorLiquido) - Number(a.cobranca.valorRecebido)),
+          }
+        : null,
+      fotosCount: a._count.fotos,
+    }));
 
     return reply.send({
       sucesso: true,
-      dados: atendimentos,
+      dados: formatados,
     });
   });
 
@@ -207,6 +253,10 @@ export async function atendimentosRoutes(app: FastifyInstance) {
         },
         garantiaGerada: true,
         servicosTerceiros: true,
+        ordemServico: true,
+        fotos: {
+          orderBy: { criadoEm: 'asc' },
+        },
       },
     });
 
@@ -218,13 +268,138 @@ export async function atendimentosRoutes(app: FastifyInstance) {
   });
 
   /**
+   * GET /api/atendimentos/:id/fotos
+   * Lista todas as fotos anexadas ao atendimento e à sua OS em todas as etapas do processo
+   */
+  app.get('/:id/fotos', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { id } = request.params as { id: string };
+
+    const atendimento = await prisma.atendimento.findFirst({
+      where: { id, empresaId: tenant.empresaId },
+      include: { ordemServico: { select: { id: true } } },
+    });
+
+    if (!atendimento) {
+      return reply.status(404).send({ sucesso: false, mensagem: 'Atendimento não encontrado.' });
+    }
+
+    const orConditions: any[] = [{ atendimentoId: atendimento.id }];
+    if (atendimento.ordemServico?.id) {
+      orConditions.push({ ordemServicoId: atendimento.ordemServico.id });
+    }
+
+    const fotos = await prisma.fotoOS.findMany({
+      where: {
+        empresaId: tenant.empresaId,
+        OR: orConditions,
+      },
+      orderBy: { criadoEm: 'asc' },
+    });
+
+    return reply.send({
+      sucesso: true,
+      dados: fotos.map((f) => ({
+        id: f.id,
+        etapa: f.etapa,
+        legenda: f.legenda,
+        url: f.url,
+        dataHora: f.criadoEm,
+      })),
+    });
+  });
+
+  /**
+   * POST /api/atendimentos/:id/fotos
+   * Anexa foto em qualquer etapa do processo (Recepção, Diagnóstico, Antes, Durante, Depois, Inspeção, Entrega)
+   */
+  app.post('/:id/fotos', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { id } = request.params as { id: string };
+    const { etapa = 'RECEPCAO', legenda, url } = request.body as {
+      etapa?: string;
+      legenda?: string;
+      url: string;
+    };
+
+    if (!url) {
+      return reply.status(400).send({ sucesso: false, mensagem: 'Imagem inválida ou vazia.' });
+    }
+
+    const atendimento = await prisma.atendimento.findFirst({
+      where: { id, empresaId: tenant.empresaId },
+      include: { ordemServico: { select: { id: true } } },
+    });
+
+    if (!atendimento) {
+      return reply.status(404).send({ sucesso: false, mensagem: 'Atendimento não encontrado.' });
+    }
+
+    const foto = await prisma.fotoOS.create({
+      data: {
+        empresaId: tenant.empresaId,
+        atendimentoId: atendimento.id,
+        ordemServicoId: atendimento.ordemServico?.id || null,
+        etapa,
+        legenda: legenda?.trim() || `Registro fotográfico (${etapa})`,
+        url,
+      },
+    });
+
+    return reply.status(201).send({
+      sucesso: true,
+      mensagem: `Foto anexada na etapa ${etapa} com sucesso!`,
+      dados: {
+        id: foto.id,
+        etapa: foto.etapa,
+        legenda: foto.legenda,
+        url: foto.url,
+        dataHora: foto.criadoEm,
+      },
+    });
+  });
+
+  /**
+   * DELETE /api/atendimentos/:id/fotos/:fotoId
+   * Remove foto anexada ao atendimento
+   */
+  app.delete('/:id/fotos/:fotoId', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { id, fotoId } = request.params as { id: string; fotoId: string };
+
+    await prisma.fotoOS.deleteMany({
+      where: {
+        id: fotoId,
+        empresaId: tenant.empresaId,
+        OR: [
+          { atendimentoId: id },
+          { ordemServico: { atendimentoId: id } },
+        ],
+      },
+    });
+
+    return reply.send({
+      sucesso: true,
+      mensagem: 'Foto removida com sucesso.',
+    });
+  });
+
+  /**
    * PATCH /api/atendimentos/:id/status
    * Transição de Estado da Jornada (DOC-003)
    */
   app.patch('/:id/status', async (request: FastifyRequest, reply: FastifyReply) => {
     const tenant = request.tenant!;
     const { id } = request.params as { id: string };
-    const { novoStatus } = request.body as { novoStatus: string };
+    const { novoStatus, motivo } = request.body as { novoStatus: string; motivo?: string };
+
+    const statusPermitidos = Object.values(StatusAtendimento);
+    if (!statusPermitidos.includes(novoStatus as StatusAtendimento)) {
+      return reply.status(400).send({
+        sucesso: false,
+        mensagem: `Status '${novoStatus}' inválido para o atendimento.`,
+      });
+    }
 
     const atendimento = await prisma.atendimento.findFirst({
       where: { id, empresaId: tenant.empresaId },
@@ -234,12 +409,17 @@ export async function atendimentosRoutes(app: FastifyInstance) {
       return reply.status(404).send({ sucesso: false, mensagem: 'Atendimento não encontrado.' });
     }
 
+    const dataUpdate: any = { status: novoStatus };
+    if (novoStatus !== StatusAtendimento.ENTREGUE && atendimento.finalizadoEm) {
+      dataUpdate.finalizadoEm = null;
+    }
+
     const atualizado = await prisma.atendimento.update({
       where: { id: atendimento.id },
-      data: { status: novoStatus },
+      data: dataUpdate,
     });
 
-    // Auditoria de transição de estado
+    // Auditoria de transição de estado (inclusive redirecionamento para etapa anterior)
     await AuditoriaService.registrar({
       empresaId: tenant.empresaId,
       unidadeId: tenant.unidadeId,
@@ -251,6 +431,7 @@ export async function atendimentosRoutes(app: FastifyInstance) {
         codigo: atendimento.codigoFormatado,
         statusAnterior: atendimento.status,
         novoStatus,
+        motivo: motivo || 'Movimentação manual na esteira Kanban',
       },
       ipOrigem: request.ip,
       userAgent: request.headers['user-agent'],

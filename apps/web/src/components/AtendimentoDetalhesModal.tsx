@@ -20,6 +20,13 @@ import {
   KeyRound,
   Truck,
   ShieldAlert,
+  Camera,
+  Upload,
+  ArrowLeft,
+  ArrowRight,
+  Calculator,
+  Printer,
+  ZoomIn,
 } from 'lucide-react';
 import {
   Atendimento,
@@ -31,14 +38,93 @@ import {
   EntregaVeiculo,
   ServicoTerceiro,
   GarantiaAtendimento,
+  FotoEtapaOS,
 } from '../types';
 import { apiRequest } from '../api';
+import { ModalCalculadoraMaquininha } from './ModalCalculadoraMaquininha';
+
+const ETAPAS_ATENDIMENTO = [
+  { id: 'CONFIRMADO', label: '1. Recepção / Triagem' },
+  { id: 'EM_DIAGNOSTICO', label: '2. Diagnóstico Técnico' },
+  { id: 'ORCAMENTO_PENDENTE', label: '3. Orçamento Pendente' },
+  { id: 'AGUARDANDO_APROVACAO', label: '4. Aguardando Aprovação' },
+  { id: 'EM_EXECUCAO', label: '5. Em Execução (Oficina)' },
+  { id: 'AGUARDANDO_INSPECAO', label: '6. Inspeção de Qualidade' },
+  { id: 'PRONTO_PARA_ENTREGA', label: '7. Pronto para Entrega' },
+  { id: 'ENTREGUE', label: '8. Entregue / Concluído' },
+];
+
+const ETAPAS_FOTO = [
+  { id: 'RECEPCAO', label: 'Recepção / Vistoria Entrada' },
+  { id: 'DIAGNOSTICO', label: 'Diagnóstico Técnico' },
+  { id: 'ANTES', label: 'Antes do Reparo' },
+  { id: 'DURANTE', label: 'Durante Execução' },
+  { id: 'DEPOIS', label: 'Depois do Reparo' },
+  { id: 'INSPECAO', label: 'Inspeção Final' },
+  { id: 'ENTREGA', label: 'Entrega ao Cliente' },
+];
+
+function etapaFotoPadraoPorStatus(status: string): string {
+  switch (status) {
+    case 'CONFIRMADO':
+      return 'RECEPCAO';
+    case 'EM_DIAGNOSTICO':
+    case 'ORCAMENTO_PENDENTE':
+    case 'AGUARDANDO_APROVACAO':
+      return 'DIAGNOSTICO';
+    case 'EM_EXECUCAO':
+      return 'DURANTE';
+    case 'AGUARDANDO_INSPECAO':
+      return 'INSPECAO';
+    case 'PRONTO_PARA_ENTREGA':
+    case 'ENTREGUE':
+      return 'ENTREGA';
+    default:
+      return 'RECEPCAO';
+  }
+}
+
+async function comprimirImagemDataUrl(file: File, maxDim = 1400, quality = 0.82): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result || ''));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || ''));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface AtendimentoDetalhesModalProps {
   atendimento: Atendimento;
   onClose: () => void;
   onUpdated: () => void;
   initialSubAba?:
+    | 'FOTOS'
     | 'DIAGNOSTICO'
     | 'ORCAMENTOS'
     | 'APROVACAO'
@@ -55,8 +141,26 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
   initialSubAba = 'DIAGNOSTICO',
 }) => {
   const [subAba, setSubAba] = useState<
-    'DIAGNOSTICO' | 'ORCAMENTOS' | 'APROVACAO' | 'ORDEM_SERVICO' | 'INSPECAO' | 'FINANCEIRO_ENTREGA' | 'COMPLEMENTOS_GARANTIA'
+    | 'FOTOS'
+    | 'DIAGNOSTICO'
+    | 'ORCAMENTOS'
+    | 'APROVACAO'
+    | 'ORDEM_SERVICO'
+    | 'INSPECAO'
+    | 'FINANCEIRO_ENTREGA'
+    | 'COMPLEMENTOS_GARANTIA'
   >(initialSubAba);
+  const [statusAtual, setStatusAtual] = useState<string>(atendimento.status);
+  const [alterandoStatus, setAlterandoStatus] = useState(false);
+
+  // Fotos unificadas de todo o processo
+  const [fotosAtendimento, setFotosAtendimento] = useState<FotoEtapaOS[]>([]);
+  const [etapaFoto, setEtapaFoto] = useState<string>(etapaFotoPadraoPorStatus(atendimento.status));
+  const [descricaoFoto, setDescricaoFoto] = useState('');
+  const [filtroEtapaFoto, setFiltroEtapaFoto] = useState<string>('TODAS');
+  const [enviandoFoto, setEnviandoFoto] = useState(false);
+  const [fotoZoom, setFotoZoom] = useState<FotoEtapaOS | null>(null);
+
   const [osVinculada, setOsVinculada] = useState<OrdemServico | null>(null);
   const [planejandoOS, setPlanejandoOS] = useState(false);
 
@@ -73,10 +177,15 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
 
   // Form Cobrança & Recebimento
   const [cobNumParcelas, setCobNumParcelas] = useState(1);
+  const [cobValorManual, setCobValorManual] = useState<string>('');
+  const [cobDesconto, setCobDesconto] = useState<string>('');
   const [gerandoCob, setGerandoCob] = useState(false);
+  const [cancelandoCob, setCancelandoCob] = useState(false);
   const [recValor, setRecValor] = useState(0);
   const [recMeio, setRecMeio] = useState('PIX');
+  const [recDetalhes, setRecDetalhes] = useState('');
   const [salvandoRec, setSalvandoRec] = useState(false);
+  const [modalCalculadora, setModalCalculadora] = useState(false);
 
   // Form Entrega
   const [entCondicao, setEntCondicao] = useState('APROVADO_TOTAL');
@@ -144,7 +253,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
 
   const carregarDadosComerciais = async () => {
     setErrorMsg('');
-    const [resDiag, resOrc, resOS, resInsp, resCob, resEnt, resDetalhe] = await Promise.all([
+    const [resDiag, resOrc, resOS, resInsp, resCob, resEnt, resDetalhe, resFotos] = await Promise.all([
       apiRequest<Diagnostico[]>(`/atendimentos/${atendimento.id}/diagnostico`),
       apiRequest<VersaoOrcamento[]>(`/atendimentos/${atendimento.id}/orcamentos`),
       apiRequest<OrdemServico>(`/os/atendimento/${atendimento.id}`),
@@ -152,6 +261,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       apiRequest<Cobranca>(`/atendimentos/${atendimento.id}/cobranca`),
       apiRequest<EntregaVeiculo>(`/atendimentos/${atendimento.id}/entrega`),
       apiRequest<any>(`/atendimentos/${atendimento.id}`),
+      apiRequest<FotoEtapaOS[]>(`/atendimentos/${atendimento.id}/fotos`),
     ]);
 
     if (resDiag.sucesso && resDiag.dados) {
@@ -189,12 +299,175 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       setEntrega(null);
     }
     if (resDetalhe.sucesso && resDetalhe.dados) {
+      if (resDetalhe.dados.status) {
+        setStatusAtual(resDetalhe.dados.status);
+        setEtapaFoto(etapaFotoPadraoPorStatus(resDetalhe.dados.status));
+      }
       if (resDetalhe.dados.servicosTerceiros) {
         setServicosTerceiros(resDetalhe.dados.servicosTerceiros);
       }
       if (resDetalhe.dados.garantiasOrigem) {
         setGarantiasOrigem(resDetalhe.dados.garantiasOrigem);
       }
+    }
+    if (resFotos.sucesso && resFotos.dados) {
+      setFotosAtendimento(resFotos.dados);
+    }
+  };
+
+  const handleAlterarEtapa = async (novoStatus: string) => {
+    if (!novoStatus || novoStatus === statusAtual) return;
+    setAlterandoStatus(true);
+    setErrorMsg('');
+    setSucessoMsg('');
+
+    const res = await apiRequest(`/atendimentos/${atendimento.id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ novoStatus }),
+    });
+
+    setAlterandoStatus(false);
+    if (res.sucesso) {
+      setStatusAtual(novoStatus);
+      setEtapaFoto(etapaFotoPadraoPorStatus(novoStatus));
+      const labelEtapa = ETAPAS_ATENDIMENTO.find((e) => e.id === novoStatus)?.label || novoStatus;
+      setSucessoMsg(`Etapa atualizada para "${labelEtapa}".`);
+      carregarDadosComerciais();
+      onUpdated();
+    } else {
+      setErrorMsg(res.mensagem || 'Não foi possível alterar a etapa do atendimento.');
+    }
+  };
+
+  const handleUploadFotosProcesso = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setEnviandoFoto(true);
+    setErrorMsg('');
+    setSucessoMsg('');
+
+    let enviadas = 0;
+    for (const file of Array.from(files)) {
+      try {
+        const dataUrl = await comprimirImagemDataUrl(file);
+        const res = await apiRequest(`/atendimentos/${atendimento.id}/fotos`, {
+          method: 'POST',
+          body: JSON.stringify({
+            etapa: etapaFoto,
+            legenda: descricaoFoto.trim() || file.name.replace(/\.[^/.]+$/, ''),
+            url: dataUrl,
+          }),
+        });
+        if (res.sucesso) {
+          enviadas++;
+        } else {
+          setErrorMsg(res.mensagem || `Erro ao enviar foto ${file.name}.`);
+        }
+      } catch {
+        setErrorMsg(`Falha ao processar a imagem ${file.name}.`);
+      }
+    }
+
+    e.target.value = '';
+    setEnviandoFoto(false);
+    if (enviadas > 0) {
+      setDescricaoFoto('');
+      setSucessoMsg(`${enviadas} foto(s) anexada(s) ao atendimento!`);
+      carregarDadosComerciais();
+      onUpdated();
+    }
+  };
+
+  const handleExcluirFoto = async (fotoId: string) => {
+    setErrorMsg('');
+    const res = await apiRequest(`/atendimentos/${atendimento.id}/fotos/${fotoId}`, {
+      method: 'DELETE',
+    });
+    if (res.sucesso) {
+      setSucessoMsg('Foto removida com sucesso.');
+      setFotosAtendimento((prev) => prev.filter((f) => f.id !== fotoId));
+      onUpdated();
+    } else {
+      setErrorMsg(res.mensagem || 'Não foi possível remover a foto.');
+    }
+  };
+
+  const handleImprimirRecibo = () => {
+    if (!cobranca) return;
+    const fmt = (v: number) =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
+    const pagamentosHtml = (cobranca.recebimentos || [])
+      .map(
+        (r) => `
+          <tr>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${r.codigoFormatado}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${new Date(r.dataHoraRecebimento).toLocaleString('pt-BR')}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${r.meioPagamento.replace(/_/g, ' ')}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;font-weight:700">${fmt(r.valor)}</td>
+          </tr>`
+      )
+      .join('');
+
+    const html = `<!doctype html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="utf-8" />
+        <title>Recibo ${cobranca.codigoFormatado}</title>
+        <style>
+          body { font-family: Arial, sans-serif; color: #111; padding: 28px; max-width: 720px; margin: 0 auto; }
+          h1 { margin: 0 0 4px 0; font-size: 20px; }
+          .muted { color: #555; font-size: 13px; }
+          .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 14px; margin: 16px 0; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          th { text-align: left; background: #f3f4f6; padding: 8px 6px; border-bottom: 1px solid #d1d5db; }
+          .totais { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+          .totais div { background: #f9fafb; padding: 10px; border-radius: 6px; border: 1px solid #e5e7eb; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:12px;">
+          <div>
+            <h1>RECIBO / COMPROVANTE DE FECHAMENTO</h1>
+            <div class="muted">Cobrança ${cobranca.codigoFormatado} • Atendimento ${atendimento.codigoFormatado}</div>
+          </div>
+          <div class="muted" style="text-align:right">Emissão: ${new Date().toLocaleString('pt-BR')}</div>
+        </div>
+        <div class="box">
+          <strong>Cliente:</strong> ${atendimento.cliente.nomeRazao} (${atendimento.cliente.cpfCnpj || atendimento.cliente.telefone})<br/>
+          <strong>Veículo:</strong> ${atendimento.veiculo.marca} ${atendimento.veiculo.modelo} — Placa <strong>${atendimento.veiculo.placa}</strong><br/>
+          <strong>Serviço / Queixa:</strong> ${atendimento.queixaPrincipal}
+        </div>
+        <div class="totais">
+          <div><div class="muted">Valor Bruto</div><strong>${fmt(cobranca.valorTotal)}</strong></div>
+          <div><div class="muted">Desconto</div><strong>${fmt(cobranca.valorDesconto)}</strong></div>
+          <div><div class="muted">Total Líquido</div><strong>${fmt(cobranca.valorLiquido)}</strong></div>
+          <div><div class="muted">Recebido</div><strong style="color:#047857">${fmt(cobranca.valorRecebido)}</strong></div>
+        </div>
+        ${
+          pagamentosHtml
+            ? `<h3 style="margin-top:20px;font-size:14px;">Pagamentos Registrados</h3>
+               <table>
+                 <thead><tr><th>Recibo</th><th>Data/Hora</th><th>Meio</th><th style="text-align:right">Valor</th></tr></thead>
+                 <tbody>${pagamentosHtml}</tbody>
+               </table>`
+            : ''
+        }
+        <p class="muted" style="margin-top:28px;">Status financeiro: <strong>${cobranca.status.replace(/_/g, ' ')}</strong> • Saldo em aberto: <strong>${fmt(cobranca.saldoDevedor)}</strong></p>
+        <div style="margin-top:44px;display:flex;justify-content:space-between;gap:24px;">
+          <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura da Oficina</div>
+          <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura do Cliente / Recebedor</div>
+        </div>
+        <div class="no-print" style="margin-top:24px;text-align:right;">
+          <button onclick="window.print()" style="padding:10px 18px;font-weight:700;cursor:pointer;">Imprimir / Salvar PDF</button>
+        </div>
+      </body>
+      </html>`;
+    const win = window.open('', '_blank', 'width=820,height=720');
+    if (win) {
+      win.document.write(html);
+      win.document.close();
     }
   };
 
@@ -305,18 +578,30 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     setErrorMsg('');
     setSucessoMsg('');
 
+    const payload: Record<string, any> = {
+      atendimentoId: atendimento.id,
+      numeroParcelas: Number(cobNumParcelas),
+      primeiroVencimentoDias: 0,
+      observacoes: `Faturado diretamente no encerramento do atendimento ${atendimento.codigoFormatado}.`,
+    };
+    const valorManualNum = Number(cobValorManual);
+    if (cobValorManual.trim() !== '' && valorManualNum > 0) {
+      payload.valorManual = valorManualNum;
+    }
+    const descontoNum = Number(cobDesconto);
+    if (cobDesconto.trim() !== '' && descontoNum > 0) {
+      payload.valorDesconto = descontoNum;
+    }
+
     const res = await apiRequest(`/atendimentos/${atendimento.id}/cobranca`, {
       method: 'POST',
-      body: JSON.stringify({
-        atendimentoId: atendimento.id,
-        numeroParcelas: Number(cobNumParcelas),
-        primeiroVencimentoDias: 0,
-        observacoes: `Faturado diretamente no encerramento do atendimento ${atendimento.codigoFormatado}.`,
-      }),
+      body: JSON.stringify(payload),
     });
 
     setGerandoCob(false);
     if (res.sucesso) {
+      setCobValorManual('');
+      setCobDesconto('');
       setSucessoMsg(res.mensagem || 'Cobrança gerada com sucesso!');
       carregarDadosComerciais();
       onUpdated();
@@ -325,9 +610,34 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     }
   };
 
+  const handleCancelarCobranca = async () => {
+    if (!cobranca) return;
+    setCancelandoCob(true);
+    setErrorMsg('');
+    setSucessoMsg('');
+
+    const res = await apiRequest(`/cobrancas/${cobranca.id}`, {
+      method: 'DELETE',
+    });
+
+    setCancelandoCob(false);
+    if (res.sucesso) {
+      setCobranca(null);
+      setSucessoMsg('Cobrança cancelada. Você pode emitir uma nova cobrança com os valores corrigidos.');
+      carregarDadosComerciais();
+      onUpdated();
+    } else {
+      setErrorMsg(res.mensagem || 'Não foi possível cancelar a cobrança.');
+    }
+  };
+
   const handleRegistrarRecebimentoNoModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cobranca) return;
+    if (Number(recValor) <= 0) {
+      setErrorMsg('Informe um valor maior que zero para o recebimento.');
+      return;
+    }
     setSalvandoRec(true);
     setErrorMsg('');
     setSucessoMsg('');
@@ -337,12 +647,13 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       body: JSON.stringify({
         valor: Number(recValor),
         meioPagamento: recMeio,
-        detalhes: `Recebimento presencial na entrega`,
+        detalhes: recDetalhes.trim() || `Recebimento presencial no fechamento do atendimento`,
       }),
     });
 
     setSalvandoRec(false);
     if (res.sucesso) {
+      setRecDetalhes('');
       setSucessoMsg(res.mensagem || 'Pagamento registrado com sucesso!');
       carregarDadosComerciais();
       onUpdated();
@@ -575,6 +886,28 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     }
   };
 
+  const idxEtapaAtual = ETAPAS_ATENDIMENTO.findIndex((e) => e.id === statusAtual);
+  const etapaAnterior = idxEtapaAtual > 0 ? ETAPAS_ATENDIMENTO[idxEtapaAtual - 1] : null;
+  const proximaEtapa =
+    idxEtapaAtual >= 0 && idxEtapaAtual < ETAPAS_ATENDIMENTO.length - 1
+      ? ETAPAS_ATENDIMENTO[idxEtapaAtual + 1]
+      : null;
+
+  const fotosFiltradas =
+    filtroEtapaFoto === 'TODAS'
+      ? fotosAtendimento
+      : fotosAtendimento.filter((f) => f.etapa === filtroEtapaFoto);
+
+  const valorOrcamentoAprovado = (() => {
+    for (const v of versoes) {
+      const aprovados = v.itens.filter((it) => it.decisao === 'APROVADO');
+      if (aprovados.length > 0) {
+        return aprovados.reduce((acc, it) => acc + Number(it.valorTotal), 0);
+      }
+    }
+    return versoes.length > 0 ? Number(versoes[0].valorTotalFinal || 0) : 0;
+  })();
+
   return (
     <div style={{
       position: 'fixed',
@@ -592,23 +925,25 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     }}>
       <div className="glass-panel" style={{
         width: '100%',
-        maxWidth: '920px',
+        maxWidth: '980px',
         maxHeight: '92vh',
         overflowY: 'auto',
         background: 'var(--bg-surface)',
-        padding: '30px',
+        padding: '28px',
         borderRadius: 'var(--radius-lg)',
       }}>
         {/* Header com dados do Atendimento */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '18px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '16px', marginBottom: '16px', flexWrap: 'wrap' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'var(--font-heading)' }}>
                 {atendimento.codigoFormatado}
               </span>
-              <span className="badge badge-blue">{atendimento.status}</span>
+              <span className="badge badge-blue">
+                {ETAPAS_ATENDIMENTO.find((e) => e.id === statusAtual)?.label || statusAtual}
+              </span>
             </div>
-            <div style={{ display: 'flex', gap: '16px', fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+            <div style={{ display: 'flex', gap: '16px', fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px', flexWrap: 'wrap' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Car size={15} color="var(--primary)" /> {atendimento.veiculo.marca} {atendimento.veiculo.modelo} ({atendimento.veiculo.placa})
               </span>
@@ -618,9 +953,79 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
             </div>
           </div>
 
-          <button onClick={onClose} className="btn btn-secondary" style={{ padding: '6px', borderRadius: '50%' }}>
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setSubAba('FOTOS')}
+              className={`btn ${subAba === 'FOTOS' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+              title="Anexar ou visualizar fotos de qualquer etapa"
+            >
+              <Camera size={15} /> Fotos ({fotosAtendimento.length})
+            </button>
+            <button onClick={onClose} className="btn btn-secondary" style={{ padding: '6px', borderRadius: '50%' }}>
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Barra de Controle de Etapa (Permite Retornar para Etapa Anterior ou Avançar) */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+          flexWrap: 'wrap',
+          padding: '10px 14px',
+          marginBottom: '16px',
+          borderRadius: 'var(--radius-sm)',
+          background: 'rgba(14, 165, 233, 0.06)',
+          border: '1px solid var(--border-subtle)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {etapaAnterior && (
+              <button
+                type="button"
+                disabled={alterandoStatus}
+                onClick={() => handleAlterarEtapa(etapaAnterior.id)}
+                className="btn btn-secondary"
+                style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                title={`Retornar para ${etapaAnterior.label}`}
+              >
+                <ArrowLeft size={14} /> Voltar p/ {etapaAnterior.label.replace(/^\d+\.\s*/, '')}
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Etapa atual:</span>
+            <select
+              value={statusAtual}
+              disabled={alterandoStatus}
+              onChange={(e) => handleAlterarEtapa(e.target.value)}
+              className="input-field"
+              style={{ width: 'auto', minWidth: '210px', padding: '6px 10px', fontSize: '0.8rem' }}
+            >
+              {ETAPAS_ATENDIMENTO.map((et) => (
+                <option key={et.id} value={et.id}>
+                  {et.label}
+                </option>
+              ))}
+            </select>
+
+            {proximaEtapa && (
+              <button
+                type="button"
+                disabled={alterandoStatus}
+                onClick={() => handleAlterarEtapa(proximaEtapa.id)}
+                className="btn btn-primary"
+                style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                title={`Avançar para ${proximaEtapa.label}`}
+              >
+                Avançar p/ {proximaEtapa.label.replace(/^\d+\.\s*/, '')} <ArrowRight size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Alertas */}
@@ -636,63 +1041,256 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
         )}
 
         {/* Sub-Abas do Fluxo Técnico e Comercial */}
-        <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', marginBottom: '20px' }}>
+          <button
+            onClick={() => setSubAba('FOTOS')}
+            className={`btn ${subAba === 'FOTOS' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
+          >
+            <Camera size={15} /> Fotos ({fotosAtendimento.length})
+          </button>
+
           <button
             onClick={() => setSubAba('DIAGNOSTICO')}
             className={`btn ${subAba === 'DIAGNOSTICO' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <Stethoscope size={16} /> 1. Diagnóstico Técnico ({diagnosticos.length})
+            <Stethoscope size={15} /> 1. Diagnóstico ({diagnosticos.length})
           </button>
 
           <button
             onClick={() => setSubAba('ORCAMENTOS')}
             className={`btn ${subAba === 'ORCAMENTOS' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <FileSpreadsheet size={16} /> 2. Orçamento Versionado ({versoes.length})
+            <FileSpreadsheet size={15} /> 2. Orçamento ({versoes.length})
           </button>
 
           <button
             onClick={() => setSubAba('APROVACAO')}
             className={`btn ${subAba === 'APROVACAO' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <UserCheck size={16} /> 3. Decisão Comercial por Item
+            <UserCheck size={15} /> 3. Aprovação
           </button>
 
           <button
             onClick={() => setSubAba('ORDEM_SERVICO')}
             className={`btn ${subAba === 'ORDEM_SERVICO' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <Wrench size={16} /> 4. Execução Técnica & OS {osVinculada ? `(${osVinculada.codigoFormatado})` : ''}
+            <Wrench size={15} /> 4. Execução / OS {osVinculada ? `(${osVinculada.codigoFormatado})` : ''}
           </button>
 
           <button
             onClick={() => setSubAba('INSPECAO')}
             className={`btn ${subAba === 'INSPECAO' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <ShieldCheck size={16} /> 5. Inspeção de Qualidade ({inspecoes.length})
+            <ShieldCheck size={15} /> 5. Inspeção ({inspecoes.length})
           </button>
 
           <button
             onClick={() => setSubAba('FINANCEIRO_ENTREGA')}
             className={`btn ${subAba === 'FINANCEIRO_ENTREGA' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <KeyRound size={16} /> 6. Cobrança & Entrega {entrega ? '✓' : ''}
+            <KeyRound size={15} /> 6. Cobrança & Entrega {entrega ? '✓' : ''}
           </button>
 
           <button
             onClick={() => setSubAba('COMPLEMENTOS_GARANTIA')}
             className={`btn ${subAba === 'COMPLEMENTOS_GARANTIA' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.84rem', padding: '8px 16px' }}
+            style={{ fontSize: '0.82rem', padding: '7px 14px' }}
           >
-            <Truck size={16} /> 7. Terceiros & Garantia ({servicosTerceiros.length + garantiasOrigem.length})
+            <Truck size={15} /> 7. Terceiros & Garantia ({servicosTerceiros.length + garantiasOrigem.length})
           </button>
         </div>
+
+        {/* SUB-ABA FOTOS: ANEXOS FOTOGRÁFICOS EM TODO O PROCESSO (TODOS OS PLANOS) */}
+        {subAba === 'FOTOS' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{
+              background: 'rgba(14, 165, 233, 0.05)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '18px',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Camera size={18} color="var(--primary)" />
+                  <h4 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Anexar Fotos ao Atendimento / Etapa</h4>
+                </div>
+                <span className="badge badge-green">Incluso em todos os planos</span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px', alignItems: 'end' }}>
+                <div>
+                  <label className="input-label">Etapa do Processo</label>
+                  <select
+                    value={etapaFoto}
+                    onChange={(e) => setEtapaFoto(e.target.value)}
+                    className="input-field"
+                  >
+                    {ETAPAS_FOTO.map((et) => (
+                      <option key={et.id} value={et.id}>
+                        {et.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="input-label">Legenda / Observação (Opcional)</label>
+                  <input
+                    type="text"
+                    value={descricaoFoto}
+                    onChange={(e) => setDescricaoFoto(e.target.value)}
+                    placeholder="Ex: Vazamento no retentor / Pastilha gasta"
+                    className="input-field"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className="btn btn-primary"
+                    style={{ width: '100%', cursor: enviandoFoto ? 'wait' : 'pointer', justifyContent: 'center' }}
+                  >
+                    <Upload size={16} />
+                    {enviandoFoto ? 'Enviando fotos...' : 'Selecionar / Tirar Fotos'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={enviandoFoto}
+                      onChange={handleUploadFotosProcesso}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Filtros por Etapa */}
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setFiltroEtapaFoto('TODAS')}
+                className={`btn ${filtroEtapaFoto === 'TODAS' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+              >
+                Todas ({fotosAtendimento.length})
+              </button>
+              {ETAPAS_FOTO.map((et) => {
+                const count = fotosAtendimento.filter((f) => f.etapa === et.id).length;
+                if (count === 0) return null;
+                return (
+                  <button
+                    key={et.id}
+                    type="button"
+                    onClick={() => setFiltroEtapaFoto(et.id)}
+                    className={`btn ${filtroEtapaFoto === et.id ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                  >
+                    {et.label.split(' / ')[0]} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Galeria de Fotos */}
+            {fotosFiltradas.length === 0 ? (
+              <div style={{
+                padding: '36px 20px',
+                textAlign: 'center',
+                color: 'var(--text-muted)',
+                border: '1px dashed var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+              }}>
+                <Camera size={32} style={{ margin: '0 auto 10px auto', opacity: 0.5 }} />
+                <p style={{ fontSize: '0.88rem' }}>
+                  Nenhuma foto registrada {filtroEtapaFoto !== 'TODAS' ? 'nesta etapa' : 'neste atendimento'} ainda.
+                </p>
+                <p style={{ fontSize: '0.78rem', marginTop: '4px' }}>
+                  Anexe fotos da recepção, diagnóstico, peças trocadas, execução, inspeção ou entrega.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
+                {fotosFiltradas.map((foto) => (
+                  <div
+                    key={foto.id}
+                    style={{
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-sm)',
+                      overflow: 'hidden',
+                      background: 'var(--bg-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <div
+                      style={{ position: 'relative', height: '150px', background: '#0f172a', cursor: 'pointer' }}
+                      onClick={() => setFotoZoom(foto)}
+                    >
+                      <img
+                        src={foto.url}
+                        alt={foto.legenda || foto.etapa}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                      <span
+                        className="badge badge-blue"
+                        style={{ position: 'absolute', top: '8px', left: '8px', fontSize: '0.66rem', background: 'rgba(15, 23, 42, 0.85)', color: '#fff' }}
+                      >
+                        {ETAPAS_FOTO.find((e) => e.id === foto.etapa)?.label.split(' / ')[0] || foto.etapa}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFotoZoom(foto);
+                        }}
+                        style={{
+                          position: 'absolute',
+                          bottom: '8px',
+                          right: '8px',
+                          background: 'rgba(15, 23, 42, 0.78)',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '5px',
+                          cursor: 'pointer',
+                        }}
+                        title="Ampliar foto"
+                      >
+                        <ZoomIn size={14} />
+                      </button>
+                    </div>
+                    <div style={{ padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {foto.legenda || 'Registro fotográfico'}
+                        </div>
+                        <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                          {foto.dataHora ? new Date(foto.dataHora).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleExcluirFoto(foto.id)}
+                        className="btn btn-secondary"
+                        style={{ padding: '5px 7px', color: '#ef4444' }}
+                        title="Remover foto"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* SUB-ABA 1: DIAGNÓSTICO TÉCNICO (HU-010) */}
         {subAba === 'DIAGNOSTICO' && (
@@ -1353,7 +1951,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
             )}
 
             {/* Form Nova Inspeção */}
-            {atendimento.status !== 'ENTREGUE' && (
+            {statusAtual !== 'ENTREGUE' && (
               <div style={{
                 background: 'rgba(255,255,255,0.02)',
                 border: '1px solid var(--border-subtle)',
@@ -1368,11 +1966,11 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                 <form onSubmit={handleRegistrarInspecao} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Resultado do Check-out *</label>
+                      <label className="input-label">Resultado do Check-out *</label>
                       <select
                         value={inspResultado}
                         onChange={(e) => setInspResultado(e.target.value as any)}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit' }}
+                        className="input-field"
                       >
                         <option value="APROVADO_TOTAL">Aprovado Total (Liberado p/ Entrega)</option>
                         <option value="APROVADO_COM_RESSALVA">Aprovado com Ressalva Operacional</option>
@@ -1381,26 +1979,26 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     </div>
 
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Km após teste de rodagem</label>
+                      <label className="input-label">Km após teste de rodagem</label>
                       <input
                         type="number"
                         min="0"
                         value={inspKmTeste}
                         onChange={(e) => setInspKmTeste(Number(e.target.value))}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                        className="input-field"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Parecer Técnico / Constatações *</label>
+                    <label className="input-label">Parecer Técnico / Constatações *</label>
                     <textarea
                       rows={3}
                       required
                       placeholder="Descreva o teste de rodagem, funcionamento dos itens reparados, ausência de ruídos ou anomalias..."
                       value={inspConstatacoes}
                       onChange={(e) => setInspConstatacoes(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                      className="input-field"
                     />
                   </div>
 
@@ -1438,30 +2036,67 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
               </div>
 
               {!cobranca ? (
-                <div style={{ textAlign: 'center', padding: '24px' }}>
-                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                    A cobrança consolida os valores dos itens aprovados no orçamento para emissão e parcelamento financeiro.
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    {valorOrcamentoAprovado > 0
+                      ? `Valor calculado pelo orçamento: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorOrcamentoAprovado)}. Você pode aplicar desconto ou informar um valor manual.`
+                      : 'Nenhum orçamento formal encontrado. Informe o valor do serviço abaixo para gerar a cobrança diretamente.'}
                   </p>
-                  <div style={{ display: 'inline-flex', gap: '10px', alignItems: 'center' }}>
-                    <select
-                      value={cobNumParcelas}
-                      onChange={(e) => setCobNumParcelas(Number(e.target.value))}
-                      style={{ padding: '8px 12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit', fontSize: '0.85rem' }}
-                    >
-                      <option value={1}>1x À Vista</option>
-                      <option value={2}>2x Parcelado</option>
-                      <option value={3}>3x Parcelado</option>
-                      <option value={4}>4x Parcelado</option>
-                      <option value={6}>6x Parcelado</option>
-                    </select>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', alignItems: 'end' }}>
+                    <div>
+                      <label className="input-label">
+                        {valorOrcamentoAprovado > 0 ? 'Valor Manual (opcional)' : 'Valor da Cobrança (R$) *'}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder={valorOrcamentoAprovado > 0 ? `Padrão: ${valorOrcamentoAprovado.toFixed(2)}` : 'Ex: 350.00'}
+                        value={cobValorManual}
+                        onChange={(e) => setCobValorManual(e.target.value)}
+                        className="input-field"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="input-label">Desconto (R$)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="0,00"
+                        value={cobDesconto}
+                        onChange={(e) => setCobDesconto(e.target.value)}
+                        className="input-field"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="input-label">Parcelamento</label>
+                      <select
+                        value={cobNumParcelas}
+                        onChange={(e) => setCobNumParcelas(Number(e.target.value))}
+                        className="input-field"
+                      >
+                        <option value={1}>1x À Vista</option>
+                        <option value={2}>2x Parcelado</option>
+                        <option value={3}>3x Parcelado</option>
+                        <option value={4}>4x Parcelado</option>
+                        <option value={6}>6x Parcelado</option>
+                        <option value={10}>10x Parcelado</option>
+                        <option value={12}>12x Parcelado</option>
+                      </select>
+                    </div>
 
                     <button
                       type="button"
-                      disabled={gerandoCob}
+                      disabled={gerandoCob || (valorOrcamentoAprovado <= 0 && (!cobValorManual || Number(cobValorManual) <= 0))}
                       onClick={handleGerarCobranca}
                       className="btn btn-primary"
+                      style={{ height: '42px' }}
                     >
-                      <DollarSign size={16} /> {gerandoCob ? 'Gerando...' : 'Gerar Cobrança (HU-020)'}
+                      <DollarSign size={16} /> {gerandoCob ? 'Gerando...' : 'Gerar Cobrança'}
                     </button>
                   </div>
                 </div>
@@ -1469,15 +2104,22 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
                     gap: '12px',
                     background: 'rgba(255,255,255,0.02)',
                     padding: '12px',
                     borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
                   }}>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>CÓDIGO COBRANÇA</div>
                       <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--primary)' }}>{cobranca.codigoFormatado}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>DESCONTO</div>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--accent-amber)' }}>
+                        {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cobranca.valorDesconto)}
+                      </div>
                     </div>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>VALOR LÍQUIDO</div>
@@ -1487,50 +2129,120 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     </div>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>VALOR RECEBIDO</div>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: '#34d399' }}>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, color: '#10b981' }}>
                         {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cobranca.valorRecebido)}
                       </div>
                     </div>
                     <div>
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>SALDO PENDENTE</div>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: cobranca.saldoDevedor > 0 ? '#f87171' : '#34d399' }}>
+                      <div style={{ fontSize: '1rem', fontWeight: 700, color: cobranca.saldoDevedor > 0 ? '#ef4444' : '#10b981' }}>
                         {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cobranca.saldoDevedor)}
                       </div>
                     </div>
                   </div>
 
+                  {/* Ações rápidas da Cobrança */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {cobranca.saldoDevedor > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setModalCalculadora(true)}
+                          className="btn btn-secondary"
+                          style={{ padding: '6px 12px', fontSize: '0.78rem', borderColor: '#10b981', color: '#10b981' }}
+                        >
+                          <Calculator size={14} /> Repassar Taxa Maquininha / PIX
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleImprimirRecibo}
+                        className="btn btn-secondary"
+                        style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                      >
+                        <Printer size={14} /> Imprimir Recibo
+                      </button>
+                    </div>
+
+                    {cobranca.valorRecebido === 0 && (
+                      <button
+                        type="button"
+                        disabled={cancelandoCob}
+                        onClick={handleCancelarCobranca}
+                        className="btn btn-secondary"
+                        style={{ padding: '6px 12px', fontSize: '0.76rem', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                      >
+                        <Trash2 size={13} /> {cancelandoCob ? 'Cancelando...' : 'Cancelar / Reemitir Cobrança'}
+                      </button>
+                    )}
+                  </div>
+
                   {/* Baixa rápida de pagamento se houver saldo */}
                   {cobranca.saldoDevedor > 0 && (
-                    <form onSubmit={handleRegistrarRecebimentoNoModal} style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                      <div style={{ flex: 1, minWidth: '130px' }}>
-                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Valor a Baixar (R$)</label>
+                    <form onSubmit={handleRegistrarRecebimentoNoModal} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', alignItems: 'flex-end' }}>
+                      <div>
+                        <label className="input-label">Valor a Receber (R$)</label>
                         <input
                           type="number"
                           step="0.01"
                           min="0.01"
-                          max={cobranca.saldoDevedor}
+                          required
                           value={recValor}
                           onChange={(e) => setRecValor(Number(e.target.value))}
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit', fontSize: '0.82rem' }}
+                          className="input-field"
                         />
                       </div>
-                      <div style={{ flex: 1, minWidth: '140px' }}>
-                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Meio de Pagamento</label>
+                      <div>
+                        <label className="input-label">Meio de Pagamento</label>
                         <select
                           value={recMeio}
                           onChange={(e) => setRecMeio(e.target.value)}
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit', fontSize: '0.82rem' }}
+                          className="input-field"
                         >
                           <option value="PIX">PIX</option>
-                          <option value="CARTAO_CREDITO">Cartão Crédito</option>
-                          <option value="CARTAO_DEBITO">Cartão Débito</option>
+                          <option value="CARTAO_CREDITO">Cartão de Crédito</option>
+                          <option value="CARTAO_DEBITO">Cartão de Débito</option>
                           <option value="DINHEIRO">Dinheiro</option>
+                          <option value="BOLETO">Boleto Bancário</option>
+                          <option value="TRANSFERENCIA">Transferência / TED</option>
                         </select>
                       </div>
-                      <button type="submit" disabled={salvandoRec} className="btn btn-secondary" style={{ padding: '7px 14px', fontSize: '0.82rem' }}>
-                        {salvandoRec ? 'Baixando...' : 'Registrar Recebimento (HU-021)'}
+                      <div>
+                        <label className="input-label">Comprovante / Obs.</label>
+                        <input
+                          type="text"
+                          placeholder="NSU, parcelas, repasse..."
+                          value={recDetalhes}
+                          onChange={(e) => setRecDetalhes(e.target.value)}
+                          className="input-field"
+                        />
+                      </div>
+                      <button type="submit" disabled={salvandoRec} className="btn btn-primary" style={{ height: '42px', fontSize: '0.82rem' }}>
+                        {salvandoRec ? 'Baixando...' : 'Confirmar Recebimento'}
                       </button>
                     </form>
+                  )}
+
+                  {/* Pagamentos já registrados */}
+                  {cobranca.recebimentos && cobranca.recebimentos.length > 0 && (
+                    <div style={{ fontSize: '0.78rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
+                      <div style={{ fontWeight: 700, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                        Recebimentos Registrados ({cobranca.recebimentos.length}):
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {cobranca.recebimentos.map((r) => (
+                          <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.06)' }}>
+                            <span>
+                              <strong>{r.codigoFormatado}</strong> • {r.meioPagamento.replace(/_/g, ' ')} • {new Date(r.dataHoraRecebimento).toLocaleString('pt-BR')}
+                              {r.detalhes ? ` (${r.detalhes})` : ''}
+                            </span>
+                            <strong style={{ color: '#10b981' }}>
+                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(r.valor)}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -1601,11 +2313,11 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Condição Técnica de Devolução *</label>
+                      <label className="input-label">Condição Técnica de Devolução *</label>
                       <select
                         value={entCondicao}
                         onChange={(e) => setEntCondicao(e.target.value)}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit' }}
+                        className="input-field"
                       >
                         <option value="APROVADO_TOTAL">Aprovado Total (Todos reparos concluídos)</option>
                         <option value="APROVADO_COM_RESSALVA">Aprovado com Ressalva Informada</option>
@@ -1614,14 +2326,14 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     </div>
 
                     <div>
-                      <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Odômetro de Saída (Km) *</label>
+                      <label className="input-label">Odômetro de Saída (Km) *</label>
                       <input
                         type="number"
                         min="0"
                         required
                         value={entKmSaida}
                         onChange={(e) => setEntKmSaida(Number(e.target.value))}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                        className="input-field"
                       />
                     </div>
                   </div>
@@ -1835,7 +2547,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
               )}
 
               {/* Formulário de Acionamento de Garantia */}
-              {atendimento.status === 'ENTREGUE' ? (
+              {statusAtual === 'ENTREGUE' ? (
                 <form onSubmit={handleRegistrarGarantia} style={{ display: 'flex', flexDirection: 'column', gap: '12px', background: 'rgba(255,255,255,0.01)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--accent-amber)' }}>
                     Acionar Formalização de Garantia para este Veículo Entregue
@@ -1867,11 +2579,11 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
                     <div>
-                      <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Decisão de Cobertura *</label>
+                      <label className="input-label">Decisão de Cobertura *</label>
                       <select
                         value={garDecisao}
                         onChange={(e) => setGarDecisao(e.target.value as any)}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit' }}
+                        className="input-field"
                       >
                         <option value="COBERTA_TOTAL">COBERTA_TOTAL (100% Cortesia da Oficina)</option>
                         <option value="COBERTA_PARCIAL">COBERTA_PARCIAL (Peça em Garantia)</option>
@@ -1918,6 +2630,66 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
           </div>
         )}
       </div>
+
+      {/* Modal Calculadora de Maquininha & PIX */}
+      {modalCalculadora && cobranca && (
+        <ModalCalculadoraMaquininha
+          valorBase={cobranca.saldoDevedor}
+          onClose={() => setModalCalculadora(false)}
+          onAplicarValorFinal={(valorCalc, parcelas, _taxa, detalhe) => {
+            setRecValor(valorCalc);
+            if (parcelas > 1) {
+              setRecMeio('CARTAO_CREDITO');
+            }
+            setRecDetalhes(detalhe);
+            setSucessoMsg(
+              `Valor ajustado para ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorCalc)} (${detalhe}).`
+            );
+          }}
+        />
+      )}
+
+      {/* Lightbox de Ampliação de Foto */}
+      {fotoZoom && (
+        <div
+          onClick={() => setFotoZoom(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.9)',
+            zIndex: 1200,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '90vw',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              alignItems: 'center',
+            }}
+          >
+            <img
+              src={fotoZoom.url}
+              alt={fotoZoom.legenda || fotoZoom.etapa}
+              style={{ maxWidth: '88vw', maxHeight: '78vh', borderRadius: '8px', objectFit: 'contain' }}
+            />
+            <div style={{ color: '#fff', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span className="badge badge-blue">{fotoZoom.etapa}</span>
+              <span>{fotoZoom.legenda || 'Registro fotográfico'}</span>
+              <button type="button" onClick={() => setFotoZoom(null)} className="btn btn-secondary" style={{ padding: '4px 10px' }}>
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

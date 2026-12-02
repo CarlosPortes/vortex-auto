@@ -16,11 +16,16 @@ import {
   ShoppingCart,
   Store,
   Crown,
+  LayoutDashboard,
+  BookOpen,
+  Building2,
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { DemoPlanBar } from './components/DemoPlanBar';
+import { DashboardOficinaTab } from './components/DashboardOficinaTab';
+import { MinhaOficinaTab } from './components/MinhaOficinaTab';
+import { CatalogoServicosTab } from './components/CatalogoServicosTab';
 import { JornadaVisualizer } from './components/JornadaVisualizer';
-import { ColaboradoresTab } from './components/ColaboradoresTab';
 import { AuditoriaTab } from './components/AuditoriaTab';
 import { AtendimentosTab } from './components/AtendimentosTab';
 import { ClientesVeiculosTab } from './components/ClientesVeiculosTab';
@@ -37,34 +42,37 @@ import { UserTenantContext, Colaborador, RegistroAuditoria } from './types';
 import { DemoPlanProvider, useDemoPlan } from './context/DemoPlanContext';
 import { ThemeProvider } from './context/ThemeContext';
 
+type AbaSistema =
+  | 'DASHBOARD'
+  | 'ATENDIMENTOS'
+  | 'ORDENS_SERVICO'
+  | 'CATALOGO_SERVICOS'
+  | 'CLIENTES_VEICULOS'
+  | 'ESTOQUE'
+  | 'COMPRAS_MRP'
+  | 'VENDAS_BALCAO'
+  | 'FINANCEIRO'
+  | 'RELATORIOS'
+  | 'MINHA_OFICINA'
+  | 'JORNADA'
+  | 'AUDITORIA'
+  | 'SISTEMA'
+  | 'SUPER_ADMIN_OFICINAS';
+
 const AppContent: React.FC = () => {
   const [context, setContext] = useState<UserTenantContext | null>(null);
   const [loading, setLoading] = useState(true);
-  const [abaAtiva, setAbaAtiva] = useState<
-    | 'ATENDIMENTOS'
-    | 'ORDENS_SERVICO'
-    | 'ESTOQUE'
-    | 'COMPRAS_MRP'
-    | 'VENDAS_BALCAO'
-    | 'FINANCEIRO'
-    | 'RELATORIOS'
-    | 'CLIENTES_VEICULOS'
-    | 'JORNADA'
-    | 'COLABORADORES'
-    | 'AUDITORIA'
-    | 'SISTEMA'
-    | 'SUPER_ADMIN_OFICINAS'
-  >('ATENDIMENTOS');
+  const [abaAtiva, setAbaAtiva] = useState<AbaSistema>('DASHBOARD');
 
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [auditorias, setAuditorias] = useState<RegistroAuditoria[]>([]);
 
   const { planoAtivo, isAbaPermitida, infoPlano, sincronizarComSessao } = useDemoPlan();
 
-  // Quando o plano mudar, se a aba ativa não for suportada no plano atual, volta para ATENDIMENTOS
+  // Quando o plano mudar, se a aba ativa não for suportada no plano atual, volta para DASHBOARD
   useEffect(() => {
     if (!isAbaPermitida(abaAtiva)) {
-      setAbaAtiva('ATENDIMENTOS');
+      setAbaAtiva('DASHBOARD');
     }
   }, [planoAtivo]);
 
@@ -73,8 +81,10 @@ const AppContent: React.FC = () => {
     const res = await apiRequest<UserTenantContext>('/auth/me');
     if (res.sucesso && res.dados) {
       setContext(res.dados);
-      sincronizarComSessao(res.dados.empresaId, res.dados.planoAssinatura, res.dados.comFotos);
-      carregarDadosAdmin();
+      sincronizarComSessao(res.dados.empresaId, res.dados.planoAssinatura);
+      if (res.dados.superAdmin || res.dados.perfis.includes('ADMIN_GERAL')) {
+        carregarDadosAdmin();
+      }
     } else {
       setContext(null);
     }
@@ -102,6 +112,7 @@ const AppContent: React.FC = () => {
   const handleLogout = () => {
     clearStoredToken();
     setContext(null);
+    setAbaAtiva('DASHBOARD');
   };
 
   if (loading) {
@@ -112,7 +123,7 @@ const AppContent: React.FC = () => {
             Vortex Auto
           </div>
           <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-            Carregando contexto empresarial...
+            Carregando ambiente da oficina...
           </div>
         </div>
       </div>
@@ -120,166 +131,109 @@ const AppContent: React.FC = () => {
   }
 
   if (!context) {
-    return <LoginModal onLoginSuccess={carregarSessao} />;
+    return (
+      <LoginModal
+        onLoginSuccess={() => {
+          setAbaAtiva('DASHBOARD');
+          carregarSessao();
+        }}
+      />
+    );
   }
 
-  const isAdminPlataforma = Boolean(context.superAdmin || context.perfis.includes('ADMIN_GERAL'));
+  const isSuperAdmin = Boolean(context.superAdmin);
+  const podeGerenciarOficina = Boolean(
+    isSuperAdmin ||
+      context.perfis.includes('ADMIN_GERAL') ||
+      context.perfis.includes('GESTOR') ||
+      context.permissoes.includes('EMPRESA_GERENCIAR') ||
+      context.permissoes.includes('USUARIO_GERENCIAR')
+  );
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Header
         context={context}
         onLogout={handleLogout}
-        onAbrirGestaoOficinas={isAdminPlataforma ? () => setAbaAtiva('SUPER_ADMIN_OFICINAS') : undefined}
+        onIrInicio={() => setAbaAtiva('DASHBOARD')}
+        onAbrirGestaoOficinas={isSuperAdmin ? () => setAbaAtiva('SUPER_ADMIN_OFICINAS') : undefined}
+        onAbrirMinhaOficina={podeGerenciarOficina ? () => setAbaAtiva('MINHA_OFICINA') : undefined}
       />
 
       <main style={{ flex: 1, padding: '0 24px 32px 24px', maxWidth: '1440px', width: '100%', margin: '0 auto' }}>
-        {/* Barra de Seleção dos 3 Perfis de Pacote (Visível para SuperAdmin / Admin Geral) */}
-        {isAdminPlataforma && (
-          <DemoPlanBar onAbrirGestaoOficinas={() => setAbaAtiva('SUPER_ADMIN_OFICINAS')} />
+        {/* Barra Comercial e KPIs Técnicos SaaS: Visíveis EXCLUSIVAMENTE para o SuperAdmin da Plataforma */}
+        {isSuperAdmin && (
+          <>
+            <DemoPlanBar onAbrirGestaoOficinas={() => setAbaAtiva('SUPER_ADMIN_OFICINAS')} />
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                gap: '14px',
+                marginBottom: '20px',
+              }}
+            >
+              <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+                {context.logoUrl ? (
+                  <img
+                    src={context.logoUrl}
+                    alt={context.razaoSocialEmpresa}
+                    style={{ width: '44px', height: '44px', borderRadius: '10px', objectFit: 'cover', border: '2px solid var(--primary)', flexShrink: 0 }}
+                  />
+                ) : (
+                  <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(14, 165, 233, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)', flexShrink: 0 }}>
+                    <Building size={22} />
+                  </div>
+                )}
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Oficina Conectada (Tenant)</div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 700 }}>{context.razaoSocialEmpresa}</div>
+                  <span className={`badge ${infoPlano.badgeCor}`} style={{ marginTop: '4px', fontSize: '0.68rem' }}>
+                    <CheckCircle2 size={11} /> {infoPlano.nome}
+                  </span>
+                </div>
+              </div>
+
+              <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#34d399', flexShrink: 0 }}>
+                  <Users size={22} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Equipe da Oficina</div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 700 }}>
+                    {colaboradores.length} Colaborador{colaboradores.length !== 1 ? 'es' : ''}
+                  </div>
+                  <span className="badge badge-blue" style={{ marginTop: '4px', fontSize: '0.68rem' }}>RBAC Ativo</span>
+                </div>
+              </div>
+
+              <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-amber)', flexShrink: 0 }}>
+                  <ShieldAlert size={22} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Trilha de Auditoria</div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 700 }}>{auditorias.length} Eventos</div>
+                  <span className="badge badge-amber" style={{ marginTop: '4px', fontSize: '0.68rem' }}>Rastreabilidade 100%</span>
+                </div>
+              </div>
+
+              <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(139, 92, 246, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-purple)', flexShrink: 0 }}>
+                  <Database size={22} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Banco Multi-Tenant</div>
+                  <div style={{ fontSize: '1.02rem', fontWeight: 700 }}>PostgreSQL 17</div>
+                  <span className="badge badge-purple" style={{ marginTop: '4px', fontSize: '0.68rem' }}>Transacional ACID</span>
+                </div>
+              </div>
+            </div>
+          </>
         )}
 
-        {/* KPI Cards — Resumo Adaptativo da Oficina de acordo com o Plano Selecionado */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-            gap: '16px',
-            marginBottom: '24px',
-          }}
-        >
-          {/* Card 1: Tenant & Isolamento */}
-          <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-            {context.logoUrl ? (
-              <img
-                src={context.logoUrl}
-                alt={context.razaoSocialEmpresa}
-                style={{
-                  width: '50px',
-                  height: '50px',
-                  borderRadius: '12px',
-                  objectFit: 'cover',
-                  border: '2px solid var(--primary)',
-                  flexShrink: 0,
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: '46px',
-                  height: '46px',
-                  borderRadius: '12px',
-                  background: 'rgba(14, 165, 233, 0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--primary)',
-                  flexShrink: 0,
-                }}
-              >
-                <Building size={24} />
-              </div>
-            )}
-            <div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Tenant Ativo (Isolamento)</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: '2px' }}>
-                {context.razaoSocialEmpresa}
-              </div>
-              <span className={`badge ${infoPlano.badgeCor}`} style={{ marginTop: '6px' }}>
-                <CheckCircle2 size={12} /> {infoPlano.nome}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 2: Equipe ou Foco do Plano */}
-          <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                background: 'rgba(16, 185, 129, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#34d399',
-              }}
-            >
-              <Users size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                {planoAtivo === 'BASICO' ? 'Objetivo do Pacote' : 'Equipe da Unidade (HU-004)'}
-              </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: '2px' }}>
-                {planoAtivo === 'BASICO' ? 'Adeus Planilhas' : `${colaboradores.length} Colaborador${colaboradores.length !== 1 ? 'es' : ''}`}
-              </div>
-              <span className="badge badge-blue" style={{ marginTop: '6px' }}>
-                {planoAtivo === 'BASICO' ? 'Foco em Agilidade' : 'RBAC Granular Ativo'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: Segurança / Simplicidade */}
-          <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                background: 'rgba(245, 158, 11, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-amber)',
-              }}
-            >
-              <ShieldAlert size={24} />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                {planoAtivo === 'BASICO' ? 'Ordem de Serviço' : 'Trilha de Auditoria (HU-029)'}
-              </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: '2px' }}>
-                {planoAtivo === 'BASICO' ? 'Sem Exigir Estoque' : `${auditorias.length} Eventos Gravados`}
-              </div>
-              <span className="badge badge-amber" style={{ marginTop: '6px' }}>
-                {planoAtivo === 'BASICO' ? 'Lançamento Imediato' : 'Rastreabilidade 100%'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 4: Fechamento / Banco */}
-          <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '12px',
-                background: 'rgba(139, 92, 246, 0.15)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-purple)',
-              }}
-            >
-              {planoAtivo === 'BASICO' ? <DollarSign size={24} /> : <Database size={24} />}
-            </div>
-            <div>
-              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                {planoAtivo === 'BASICO' ? 'Fechamento & PIX' : 'Banco de Dados (DOC-015)'}
-              </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 700, marginTop: '2px' }}>
-                {planoAtivo === 'BASICO' ? 'Repasse Maquininha' : 'PostgreSQL 18'}
-              </div>
-              <span className="badge badge-purple" style={{ marginTop: '6px' }}>
-                {planoAtivo === 'BASICO' ? 'Margem 100% Preservada' : 'Transacional ACID'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Tab Navigation com Filtro Inteligente de Planos */}
+        {/* Navegação Principal Limpa e Fluida */}
         <div
           style={{
             display: 'flex',
@@ -290,21 +244,19 @@ const AppContent: React.FC = () => {
             overflowX: 'auto',
           }}
         >
+          <button
+            onClick={() => setAbaAtiva('DASHBOARD')}
+            className={`btn ${abaAtiva === 'DASHBOARD' ? 'btn-primary' : 'btn-secondary'}`}
+          >
+            <LayoutDashboard size={16} /> Início
+          </button>
+
           {isAbaPermitida('ATENDIMENTOS') && (
             <button
               onClick={() => setAbaAtiva('ATENDIMENTOS')}
               className={`btn ${abaAtiva === 'ATENDIMENTOS' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <ClipboardList size={16} /> Atendimentos & Recepção
-            </button>
-          )}
-
-          {isAbaPermitida('CLIENTES_VEICULOS') && (
-            <button
-              onClick={() => setAbaAtiva('CLIENTES_VEICULOS')}
-              className={`btn ${abaAtiva === 'CLIENTES_VEICULOS' ? 'btn-primary' : 'btn-secondary'}`}
-            >
-              <Car size={16} /> Clientes & Veículos
+              <ClipboardList size={16} /> Atendimentos (Kanban)
             </button>
           )}
 
@@ -314,6 +266,32 @@ const AppContent: React.FC = () => {
               className={`btn ${abaAtiva === 'ORDENS_SERVICO' ? 'btn-primary' : 'btn-secondary'}`}
             >
               <Wrench size={16} /> Ordens de Serviço
+            </button>
+          )}
+
+          {isAbaPermitida('FINANCEIRO') && (
+            <button
+              onClick={() => setAbaAtiva('FINANCEIRO')}
+              className={`btn ${abaAtiva === 'FINANCEIRO' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              <DollarSign size={16} /> Financeiro & Cobranças
+            </button>
+          )}
+
+          {/* Cadastros de Fácil Localização: Serviços, Clientes+Veículos e Estoque (conforme pacote) */}
+          <button
+            onClick={() => setAbaAtiva('CATALOGO_SERVICOS')}
+            className={`btn ${abaAtiva === 'CATALOGO_SERVICOS' ? 'btn-primary' : 'btn-secondary'}`}
+          >
+            <BookOpen size={16} /> Serviços
+          </button>
+
+          {isAbaPermitida('CLIENTES_VEICULOS') && (
+            <button
+              onClick={() => setAbaAtiva('CLIENTES_VEICULOS')}
+              className={`btn ${abaAtiva === 'CLIENTES_VEICULOS' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              <Car size={16} /> Clientes & Veículos
             </button>
           )}
 
@@ -331,7 +309,7 @@ const AppContent: React.FC = () => {
               onClick={() => setAbaAtiva('COMPRAS_MRP')}
               className={`btn ${abaAtiva === 'COMPRAS_MRP' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <ShoppingCart size={16} /> Compras & MRP (NF-e)
+              <ShoppingCart size={16} /> Compras & MRP
             </button>
           )}
 
@@ -340,16 +318,7 @@ const AppContent: React.FC = () => {
               onClick={() => setAbaAtiva('VENDAS_BALCAO')}
               className={`btn ${abaAtiva === 'VENDAS_BALCAO' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <Store size={16} /> Vendas Balcão (PDV)
-            </button>
-          )}
-
-          {isAbaPermitida('FINANCEIRO') && (
-            <button
-              onClick={() => setAbaAtiva('FINANCEIRO')}
-              className={`btn ${abaAtiva === 'FINANCEIRO' ? 'btn-primary' : 'btn-secondary'}`}
-            >
-              <DollarSign size={16} /> Financeiro & Cobranças
+              <Store size={16} /> Vendas Balcão
             </button>
           )}
 
@@ -362,43 +331,45 @@ const AppContent: React.FC = () => {
             </button>
           )}
 
-          {isAbaPermitida('JORNADA') && (
+          {/* Acesso aos Dados da Oficina & Usuários/Permissões (Disponível em todos os planos mediante perfil) */}
+          {podeGerenciarOficina && (
+            <button
+              onClick={() => setAbaAtiva('MINHA_OFICINA')}
+              className={`btn ${abaAtiva === 'MINHA_OFICINA' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              <Building2 size={16} /> Minha Oficina & Equipe
+            </button>
+          )}
+
+          {/* Abas técnicas visíveis apenas para SuperAdmin ou Plano Avançado */}
+          {isSuperAdmin && isAbaPermitida('JORNADA') && (
             <button
               onClick={() => setAbaAtiva('JORNADA')}
               className={`btn ${abaAtiva === 'JORNADA' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <Layers size={16} /> Visão da Jornada Geral
+              <Layers size={16} /> Jornada
             </button>
           )}
 
-          {isAbaPermitida('COLABORADORES') && (
-            <button
-              onClick={() => setAbaAtiva('COLABORADORES')}
-              className={`btn ${abaAtiva === 'COLABORADORES' ? 'btn-primary' : 'btn-secondary'}`}
-            >
-              <Users size={16} /> Equipe & Perfis
-            </button>
-          )}
-
-          {isAbaPermitida('AUDITORIA') && (
+          {isSuperAdmin && isAbaPermitida('AUDITORIA') && (
             <button
               onClick={() => setAbaAtiva('AUDITORIA')}
               className={`btn ${abaAtiva === 'AUDITORIA' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <ShieldAlert size={16} /> Auditoria Rastreável
+              <ShieldAlert size={16} /> Auditoria
             </button>
           )}
 
-          {isAbaPermitida('SISTEMA') && (
+          {isSuperAdmin && isAbaPermitida('SISTEMA') && (
             <button
               onClick={() => setAbaAtiva('SISTEMA')}
               className={`btn ${abaAtiva === 'SISTEMA' ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <Server size={16} /> Arquitetura & Parâmetros
+              <Server size={16} /> Arquitetura
             </button>
           )}
 
-          {isAdminPlataforma && (
+          {isSuperAdmin && (
             <button
               onClick={() => setAbaAtiva('SUPER_ADMIN_OFICINAS')}
               className={`btn ${abaAtiva === 'SUPER_ADMIN_OFICINAS' ? 'btn-primary' : 'btn-secondary'}`}
@@ -416,12 +387,31 @@ const AppContent: React.FC = () => {
         </div>
 
         {/* Tab Content */}
-        {abaAtiva === 'SUPER_ADMIN_OFICINAS' && isAdminPlataforma && (
+        {abaAtiva === 'DASHBOARD' && (
+          <DashboardOficinaTab
+            context={context}
+            podeGerenciarOficina={podeGerenciarOficina}
+            onNavegarAba={(aba) => setAbaAtiva(aba)}
+          />
+        )}
+
+        {abaAtiva === 'MINHA_OFICINA' && podeGerenciarOficina && (
+          <MinhaOficinaTab
+            context={context}
+            onEmpresaAtualizada={() => {
+              carregarSessao();
+            }}
+          />
+        )}
+
+        {abaAtiva === 'CATALOGO_SERVICOS' && <CatalogoServicosTab />}
+
+        {abaAtiva === 'SUPER_ADMIN_OFICINAS' && isSuperAdmin && (
           <SuperAdminOficinasTab
             empresaAtivaId={context.empresaId}
             onTenantSwitched={() => {
               carregarSessao();
-              setAbaAtiva('ATENDIMENTOS');
+              setAbaAtiva('DASHBOARD');
             }}
           />
         )}
@@ -444,71 +434,31 @@ const AppContent: React.FC = () => {
 
         {abaAtiva === 'CLIENTES_VEICULOS' && isAbaPermitida('CLIENTES_VEICULOS') && <ClientesVeiculosTab />}
 
-        {abaAtiva === 'JORNADA' && isAbaPermitida('JORNADA') && <JornadaVisualizer />}
+        {abaAtiva === 'JORNADA' && isSuperAdmin && <JornadaVisualizer />}
 
-        {abaAtiva === 'COLABORADORES' && isAbaPermitida('COLABORADORES') && (
-          <ColaboradoresTab colaboradores={colaboradores} onRefresh={carregarDadosAdmin} />
-        )}
-
-        {abaAtiva === 'AUDITORIA' && isAbaPermitida('AUDITORIA') && (
+        {abaAtiva === 'AUDITORIA' && isSuperAdmin && (
           <AuditoriaTab auditorias={auditorias} onRefresh={carregarDadosAdmin} />
         )}
 
-        {abaAtiva === 'SISTEMA' && isAbaPermitida('SISTEMA') && (
+        {abaAtiva === 'SISTEMA' && isSuperAdmin && (
           <div className="glass-panel" style={{ padding: '24px' }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '8px' }}>
-              Fundação Técnica e Módulos Operacionais (ENT-001 & ENT-002)
+              Fundação Técnica e Módulos Operacionais
             </h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '20px' }}>
               Parâmetros e diretrizes ativas no backend e banco de dados do Vortex Auto.
             </p>
-
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: '8px' }}>
-                  Isolamento de Dados Multi-Tenant
-                </div>
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '16px' }}>
+                <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: '8px' }}>Isolamento Multi-Tenant</div>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Defesa em profundidade: validação estrita de token JWT, injeção obrigatória de <code>empresa_id</code> em todas as queries e restrições referenciais no PostgreSQL.
+                  Validação estrita de token JWT, injeção obrigatória de <code>empresa_id</code> em todas as queries e RBAC completo.
                 </p>
               </div>
-
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: '8px' }}>
-                  Eixo Central: Atendimento & Medições
-                </div>
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '16px' }}>
+                <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: '8px' }}>Fotos em Todo o Processo</div>
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Geração atômica de código de atendimento legível (ex: <code>AT-2026-0001</code>), medição de odômetro, nível de combustível e checklist de recepção (HU-008/009).
-                </p>
-              </div>
-
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ fontWeight: 600, color: 'var(--primary)', marginBottom: '8px' }}>
-                  Estratégia de Monetização SaaS
-                </div>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Modularidade em 3 Pacotes (Básico, Intermediário e Avançado) com opcional de fotos para otimização de custos de infraestrutura e retenção de margem comercial.
+                  Fotos anexadas desde a recepção até a entrega final, sincronizadas no PostgreSQL e disponíveis em todos os planos.
                 </p>
               </div>
             </div>

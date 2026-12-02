@@ -20,7 +20,7 @@ model Empresa {
   uf              String   @db.VarChar(2)
   logoUrl         String?  @map("logo_url") @db.Text
   planoAssinatura String   @default("BASICO") @map("plano_assinatura") // BASICO, INTERMEDIARIO, AVANCADO
-  comFotos        Boolean  @default(false) @map("com_fotos")
+  comFotos        Boolean  @default(true) @map("com_fotos")
   ativo           Boolean  @default(true)
   criadoEm        DateTime @default(now()) @map("criado_em")
   atualizadoEm    DateTime @updatedAt @map("atualizado_em")
@@ -342,6 +342,7 @@ model Atendimento {
   garantiasOrigem GarantiaAtendimento[] @relation("AtendimentoOrigemGarantia")
   garantiaGerada  GarantiaAtendimento?  @relation("AtendimentoGeradoGarantia")
   servicosTerceiros ServicoTerceiro[]
+  fotos           FotoOS[]
 
   @@unique([empresaId, numeroSequencial])
   @@index([empresaId, status])
@@ -937,16 +938,19 @@ model ServicoCatalogo {
 model FotoOS {
   id             String   @id @default(uuid())
   empresaId      String   @map("empresa_id")
-  ordemServicoId String   @map("ordem_servico_id")
-  etapa          String   @default("ANTES") // ANTES, DURANTE, DEPOIS
+  atendimentoId  String?  @map("atendimento_id")
+  ordemServicoId String?  @map("ordem_servico_id")
+  etapa          String   @default("ANTES") // RECEPCAO, DIAGNOSTICO, ANTES, DURANTE, DEPOIS, INSPECAO, ENTREGA
   legenda        String
   url            String   @db.Text
   criadoEm       DateTime @default(now()) @map("criado_em")
 
-  empresa      Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
-  ordemServico OrdemServico @relation(fields: [ordemServicoId], references: [id], onDelete: Cascade)
+  empresa      Empresa       @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  atendimento  Atendimento?  @relation(fields: [atendimentoId], references: [id], onDelete: Cascade)
+  ordemServico OrdemServico? @relation(fields: [ordemServicoId], references: [id], onDelete: Cascade)
 
   @@index([empresaId, ordemServicoId])
+  @@index([empresaId, atendimentoId])
   @@map("fotos_os")
 }
 

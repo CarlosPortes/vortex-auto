@@ -11,8 +11,11 @@ import {
   Receipt,
   Car,
   Calculator,
+  Plus,
+  Trash2,
+  Printer,
 } from 'lucide-react';
-import { Cobranca } from '../types';
+import { Atendimento, Cobranca } from '../types';
 import { apiRequest } from '../api';
 import { ModalCalculadoraMaquininha } from './ModalCalculadoraMaquininha';
 
@@ -26,6 +29,17 @@ export const FinanceiroTab: React.FC = () => {
   const [cobrancaSelecionada, setCobrancaSelecionada] = useState<Cobranca | null>(null);
   const [modalDetalhes, setModalDetalhes] = useState(false);
   const [carregandoDetalhes, setCarregandoDetalhes] = useState(false);
+  const [cancelandoCobranca, setCancelandoCobranca] = useState(false);
+
+  // Modal Nova Cobrança (direto do Financeiro)
+  const [modalNovaCobranca, setModalNovaCobranca] = useState(false);
+  const [atendimentosSemCobranca, setAtendimentosSemCobranca] = useState<Atendimento[]>([]);
+  const [carregandoAtendimentos, setCarregandoAtendimentos] = useState(false);
+  const [novaCobAtendimentoId, setNovaCobAtendimentoId] = useState('');
+  const [novaCobValorManual, setNovaCobValorManual] = useState('');
+  const [novaCobDesconto, setNovaCobDesconto] = useState('');
+  const [novaCobParcelas, setNovaCobParcelas] = useState(1);
+  const [salvandoNovaCob, setSalvandoNovaCob] = useState(false);
 
   // Modal Simulador de Maquininha e PIX
   const [modalCalculadora, setModalCalculadora] = useState(false);
@@ -95,6 +109,155 @@ export const FinanceiroTab: React.FC = () => {
       carregarCobrancas();
     } else {
       setFeedbackMsg({ tipo: 'erro', texto: res.mensagem || 'Falha ao registrar recebimento.' });
+    }
+  };
+
+  const abrirModalNovaCobranca = async () => {
+    setModalNovaCobranca(true);
+    setCarregandoAtendimentos(true);
+    const res = await apiRequest<Atendimento[]>('/atendimentos?status=TODOS');
+    if (res.sucesso && res.dados) {
+      const pendentes = res.dados.filter((a) => !a.cobranca);
+      setAtendimentosSemCobranca(pendentes);
+      setNovaCobAtendimentoId(pendentes[0]?.id || '');
+    } else {
+      setAtendimentosSemCobranca([]);
+    }
+    setCarregandoAtendimentos(false);
+  };
+
+  const handleEmitirNovaCobranca = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!novaCobAtendimentoId) {
+      setFeedbackMsg({ tipo: 'erro', texto: 'Selecione um atendimento para gerar a cobrança.' });
+      return;
+    }
+
+    setSalvandoNovaCob(true);
+    const payload: Record<string, any> = {
+      atendimentoId: novaCobAtendimentoId,
+      numeroParcelas: Number(novaCobParcelas),
+      primeiroVencimentoDias: 0,
+    };
+    if (novaCobValorManual.trim() !== '' && Number(novaCobValorManual) > 0) {
+      payload.valorManual = Number(novaCobValorManual);
+    }
+    if (novaCobDesconto.trim() !== '' && Number(novaCobDesconto) > 0) {
+      payload.valorDesconto = Number(novaCobDesconto);
+    }
+
+    const res = await apiRequest<Cobranca>(`/atendimentos/${novaCobAtendimentoId}/cobranca`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+
+    setSalvandoNovaCob(false);
+    if (res.sucesso) {
+      setModalNovaCobranca(false);
+      setNovaCobValorManual('');
+      setNovaCobDesconto('');
+      setNovaCobParcelas(1);
+      setFeedbackMsg({ tipo: 'sucesso', texto: res.mensagem || 'Cobrança emitida com sucesso!' });
+      carregarCobrancas();
+      if (res.dados) {
+        abrirDetalhesCobranca(res.dados);
+      }
+    } else {
+      setFeedbackMsg({ tipo: 'erro', texto: res.mensagem || 'Falha ao emitir cobrança. Informe um valor manual caso não haja orçamento aprovado.' });
+    }
+  };
+
+  const handleCancelarCobrancaSelecionada = async () => {
+    if (!cobrancaSelecionada) return;
+    setCancelandoCobranca(true);
+    const res = await apiRequest(`/cobrancas/${cobrancaSelecionada.id}`, {
+      method: 'DELETE',
+    });
+    setCancelandoCobranca(false);
+    if (res.sucesso) {
+      setModalDetalhes(false);
+      setCobrancaSelecionada(null);
+      setFeedbackMsg({ tipo: 'sucesso', texto: 'Cobrança cancelada com sucesso. Você já pode emitir uma nova cobrança corrigida.' });
+      carregarCobrancas();
+    } else {
+      setFeedbackMsg({ tipo: 'erro', texto: res.mensagem || 'Não foi possível cancelar a cobrança.' });
+    }
+  };
+
+  const handleImprimirRecibo = (cob: Cobranca) => {
+    const fmt = (v: number) =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
+    const pagamentosHtml = (cob.recebimentos || [])
+      .map(
+        (r) => `
+          <tr>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${r.codigoFormatado}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${new Date(r.dataHoraRecebimento).toLocaleString('pt-BR')}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${r.meioPagamento.replace(/_/g, ' ')}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd">${r.detalhes || '-'}</td>
+            <td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;font-weight:700">${fmt(r.valor)}</td>
+          </tr>`
+      )
+      .join('');
+
+    const html = `<!doctype html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="utf-8" />
+        <title>Recibo ${cob.codigoFormatado}</title>
+        <style>
+          body { font-family: Arial, sans-serif; color: #111; padding: 28px; max-width: 740px; margin: 0 auto; }
+          h1 { margin: 0 0 4px 0; font-size: 20px; }
+          .muted { color: #555; font-size: 13px; }
+          .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 14px; margin: 16px 0; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          th { text-align: left; background: #f3f4f6; padding: 8px 6px; border-bottom: 1px solid #d1d5db; }
+          .totais { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+          .totais div { background: #f9fafb; padding: 10px; border-radius: 6px; border: 1px solid #e5e7eb; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:12px;">
+          <div>
+            <h1>RECIBO FINANCEIRO / COMPROVANTE</h1>
+            <div class="muted">Cobrança ${cob.codigoFormatado} • Atendimento ${cob.atendimento?.codigoFormatado || ''}</div>
+          </div>
+          <div class="muted" style="text-align:right">Emissão: ${new Date().toLocaleString('pt-BR')}</div>
+        </div>
+        <div class="box">
+          <strong>Cliente:</strong> ${cob.atendimento?.cliente?.nomeRazao || '-'}<br/>
+          <strong>Veículo:</strong> ${cob.atendimento?.veiculo?.modelo || '-'} — Placa <strong>${cob.atendimento?.veiculo?.placa || '-'}</strong>
+        </div>
+        <div class="totais">
+          <div><div class="muted">Valor Bruto</div><strong>${fmt(cob.valorTotal)}</strong></div>
+          <div><div class="muted">Desconto</div><strong>${fmt(cob.valorDesconto)}</strong></div>
+          <div><div class="muted">Valor Líquido</div><strong>${fmt(cob.valorLiquido)}</strong></div>
+          <div><div class="muted">Total Recebido</div><strong style="color:#047857">${fmt(cob.valorRecebido)}</strong></div>
+        </div>
+        ${
+          pagamentosHtml
+            ? `<h3 style="margin-top:20px;font-size:14px;">Pagamentos Registrados</h3>
+               <table>
+                 <thead><tr><th>Recibo</th><th>Data/Hora</th><th>Meio</th><th>Detalhes</th><th style="text-align:right">Valor</th></tr></thead>
+                 <tbody>${pagamentosHtml}</tbody>
+               </table>`
+            : ''
+        }
+        <p class="muted" style="margin-top:24px;">Situação: <strong>${cob.status.replace(/_/g, ' ')}</strong> • Saldo em aberto: <strong>${fmt(cob.saldoDevedor)}</strong></p>
+        <div style="margin-top:44px;display:flex;justify-content:space-between;gap:24px;">
+          <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura da Oficina</div>
+          <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura do Cliente</div>
+        </div>
+        <div class="no-print" style="margin-top:24px;text-align:right;">
+          <button onclick="window.print()" style="padding:10px 18px;font-weight:700;cursor:pointer;">Imprimir / Salvar PDF</button>
+        </div>
+      </body>
+      </html>`;
+    const win = window.open('', '_blank', 'width=840,height=720');
+    if (win) {
+      win.document.write(html);
+      win.document.close();
     }
   };
 
@@ -241,6 +404,15 @@ export const FinanceiroTab: React.FC = () => {
               {st === 'TODAS' ? 'Todas' : st.replace('_', ' ')}
             </button>
           ))}
+
+          <button
+            type="button"
+            onClick={abrirModalNovaCobranca}
+            className="btn btn-primary"
+            style={{ padding: '8px 14px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Plus size={15} /> Nova Cobrança (Atendimento)
+          </button>
 
           <button
             type="button"
@@ -503,25 +675,24 @@ export const FinanceiroTab: React.FC = () => {
 
                     <form onSubmit={handleRegistrarRecebimento} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
                       <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Valor a Receber (R$) *</label>
+                        <label className="input-label">Valor a Receber (R$) *</label>
                         <input
                           type="number"
                           step="0.01"
                           min="0.01"
-                          max={cobrancaSelecionada.saldoDevedor}
                           required
                           value={valorReceber}
                           onChange={(e) => setValorReceber(Number(e.target.value))}
-                          style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                          className="input-field"
                         />
                       </div>
 
                       <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Meio de Pagamento *</label>
+                        <label className="input-label">Meio de Pagamento *</label>
                         <select
                           value={meioPagamento}
                           onChange={(e) => setMeioPagamento(e.target.value)}
-                          style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: '#181b22', color: 'inherit' }}
+                          className="input-field"
                         >
                           <option value="PIX">PIX - Transferência Instantânea</option>
                           <option value="CARTAO_CREDITO">Cartão de Crédito</option>
@@ -533,13 +704,13 @@ export const FinanceiroTab: React.FC = () => {
                       </div>
 
                       <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Detalhes / Comprovante</label>
+                        <label className="input-label">Detalhes / Comprovante</label>
                         <input
                           type="text"
-                          placeholder="Ex: NSU 9482 / Depósito conta bancária"
+                          placeholder="Ex: NSU 9482 / Repasse maquininha"
                           value={detalhesRecebimento}
                           onChange={(e) => setDetalhesRecebimento(e.target.value)}
-                          style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                          className="input-field"
                         />
                       </div>
 
@@ -548,7 +719,7 @@ export const FinanceiroTab: React.FC = () => {
                           type="submit"
                           disabled={salvandoRecebimento}
                           className="btn btn-primary"
-                          style={{ width: '100%', padding: '9px 12px' }}
+                          style={{ width: '100%', padding: '9px 12px', height: '42px' }}
                         >
                           {salvandoRecebimento ? 'Processando...' : 'Confirmar Recebimento'}
                         </button>
@@ -600,11 +771,142 @@ export const FinanceiroTab: React.FC = () => {
               </div>
             )}
 
-            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {cobrancaSelecionada && (
+                  <button
+                    type="button"
+                    onClick={() => handleImprimirRecibo(cobrancaSelecionada)}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.82rem' }}
+                  >
+                    <Printer size={15} /> Imprimir Recibo
+                  </button>
+                )}
+                {cobrancaSelecionada && cobrancaSelecionada.valorRecebido === 0 && (
+                  <button
+                    type="button"
+                    disabled={cancelandoCobranca}
+                    onClick={handleCancelarCobrancaSelecionada}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.82rem', color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                  >
+                    <Trash2 size={15} /> {cancelandoCobranca ? 'Cancelando...' : 'Cancelar / Reemitir Cobrança'}
+                  </button>
+                )}
+              </div>
+
               <button onClick={() => setModalDetalhes(false)} className="btn btn-secondary">
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Emitir Nova Cobrança a partir de Atendimento */}
+      {modalNovaCobranca && (
+        <div style={{
+          position: 'fixed',
+          inset: 0,
+          background: 'rgba(0,0,0,0.8)',
+          backdropFilter: 'blur(6px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '16px',
+        }}>
+          <div className="glass-panel" style={{ maxWidth: '560px', width: '100%', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <DollarSign size={20} color="var(--primary)" /> Emitir Cobrança de Atendimento
+              </h3>
+              <button onClick={() => setModalNovaCobranca(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {carregandoAtendimentos ? (
+              <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                Buscando atendimentos sem cobrança...
+              </div>
+            ) : atendimentosSemCobranca.length === 0 ? (
+              <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                Todos os atendimentos cadastrados já possuem cobrança emitida.
+              </div>
+            ) : (
+              <form onSubmit={handleEmitirNovaCobranca} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div>
+                  <label className="input-label">Selecione o Atendimento *</label>
+                  <select
+                    required
+                    value={novaCobAtendimentoId}
+                    onChange={(e) => setNovaCobAtendimentoId(e.target.value)}
+                    className="input-field"
+                  >
+                    {atendimentosSemCobranca.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.codigoFormatado} — {a.veiculo.modelo} ({a.veiculo.placa}) • {a.cliente.nomeRazao}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label className="input-label">Valor Manual (R$) — se não houver orçamento</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Automático do orçamento"
+                      value={novaCobValorManual}
+                      onChange={(e) => setNovaCobValorManual(e.target.value)}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="input-label">Desconto (R$)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0,00"
+                      value={novaCobDesconto}
+                      onChange={(e) => setNovaCobDesconto(e.target.value)}
+                      className="input-field"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="input-label">Parcelamento</label>
+                  <select
+                    value={novaCobParcelas}
+                    onChange={(e) => setNovaCobParcelas(Number(e.target.value))}
+                    className="input-field"
+                  >
+                    <option value={1}>1x À Vista</option>
+                    <option value={2}>2x Parcelado</option>
+                    <option value={3}>3x Parcelado</option>
+                    <option value={4}>4x Parcelado</option>
+                    <option value={6}>6x Parcelado</option>
+                    <option value={10}>10x Parcelado</option>
+                    <option value={12}>12x Parcelado</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                  <button type="button" onClick={() => setModalNovaCobranca(false)} className="btn btn-secondary">
+                    Cancelar
+                  </button>
+                  <button type="submit" disabled={salvandoNovaCob} className="btn btn-primary">
+                    {salvandoNovaCob ? 'Emitindo...' : 'Gerar Cobrança'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

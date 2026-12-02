@@ -254,6 +254,7 @@ export async function financeiroRoutes(app: FastifyInstance) {
 
       const { numeroParcelas, primeiroVencimentoDias, observacoes } = parseResult.data;
       const valorManualBody = Number((request.body as any)?.valorManual || 0);
+      const valorDescontoBody = Number((request.body as any)?.valorDesconto || 0);
 
       // 1. Validar atendimento
       const atendimento = await prisma.atendimento.findFirst({
@@ -299,8 +300,16 @@ export async function financeiroRoutes(app: FastifyInstance) {
         ? Number(versaoOrcamento.valorTotalPecas) + Number(versaoOrcamento.valorTotalServicos)
         : 0;
       const valorTotal = valorManualBody > 0 ? valorManualBody : valorOrcamentoTotal;
-      const valorDesconto = versaoOrcamento ? Number(versaoOrcamento.valorDescontoGeral) : 0;
-      const valorLiquido = valorManualBody > 0 ? valorManualBody : Number(versaoOrcamento?.valorTotalFinal || 0);
+      const valorDesconto =
+        valorDescontoBody > 0
+          ? valorDescontoBody
+          : versaoOrcamento
+            ? Number(versaoOrcamento.valorDescontoGeral)
+            : 0;
+      const valorLiquido =
+        valorManualBody > 0
+          ? Math.max(0, valorManualBody - valorDescontoBody)
+          : Math.max(0, Number(versaoOrcamento?.valorTotalFinal || 0) - valorDescontoBody);
 
       if (valorLiquido <= 0) {
         return reply.status(400).send({
@@ -515,16 +524,18 @@ export async function financeiroRoutes(app: FastifyInstance) {
           saldoParaAplicar -= valorAplicadoNaParcela;
         }
 
-        // Atualizar saldo recebido da cobrança geral
+        // Atualizar saldo recebido da cobrança geral (se houver repasse de taxa de maquininha acima do saldo original, ajusta o valor líquido)
         const novoTotalRecebido = valorRecebidoAtual + valor;
+        const novoValorLiquido = novoTotalRecebido > valorLiquido ? novoTotalRecebido : valorLiquido;
         const novoStatusCobranca =
-          novoTotalRecebido >= valorLiquido
+          novoTotalRecebido >= novoValorLiquido - 0.01
             ? StatusCobranca.LIQUIDADA
             : StatusCobranca.PARCIALMENTE_LIQUIDADA;
 
         const cobrancaAtualizada = await tx.cobranca.update({
           where: { id: cobrancaId },
           data: {
+            valorLiquido: novoValorLiquido,
             valorRecebido: novoTotalRecebido,
             status: novoStatusCobranca,
           },
@@ -556,6 +567,50 @@ export async function financeiroRoutes(app: FastifyInstance) {
           statusCobranca: resultado.cobranca.status,
           totalRecebido: Number(resultado.cobranca.valorRecebido),
         },
+      });
+    }
+  );
+
+  /**
+   * DELETE /api/cobrancas/:id
+   * Cancela / exclui uma cobrança que ainda não possui recebimentos registrados, permitindo reemitir ou ajustar valores.
+   */
+  app.delete(
+    '/cobrancas/:id',
+    { preHandler: [exigirPermissao(PermissaoAcesso.COBRANCA_GERAR)] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const tenant = request.tenant!;
+      const { id } = request.params as { id: string };
+
+      const cobranca = await prisma.cobranca.findFirst({
+        where: { id, empresaId: tenant.empresaId },
+      });
+
+      if (!cobranca) {
+        return reply.status(404).send({ sucesso: false, mensagem: 'Cobrança não encontrada.' });
+      }
+
+      if (Number(cobranca.valorRecebido) > 0) {
+        return reply.status(400).send({
+          sucesso: false,
+          mensagem: 'Esta cobrança já possui pagamentos registrados e não pode ser excluída.',
+        });
+      }
+
+      await prisma.cobranca.delete({ where: { id: cobranca.id } });
+
+      await AuditoriaService.registrar({
+        empresaId: tenant.empresaId,
+        usuarioId: tenant.usuarioId,
+        operacao: TipoOperacaoAuditoria.EXCLUSAO,
+        entidade: 'Cobranca',
+        entidadeId: cobranca.id,
+        detalhes: { codigoFormatado: cobranca.codigoFormatado, motivo: 'Cancelamento antes de recebimento' },
+      });
+
+      return reply.send({
+        sucesso: true,
+        mensagem: `Cobrança ${cobranca.codigoFormatado} cancelada. Você já pode emitir uma nova cobrança ajustada.`,
       });
     }
   );

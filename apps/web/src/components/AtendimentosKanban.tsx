@@ -11,12 +11,14 @@ import {
   Clock,
   Gauge,
   ArrowRight,
+  ArrowLeft,
   ExternalLink,
   ShieldAlert,
   DollarSign,
   AlertTriangle,
   Plus,
   MoveHorizontal,
+  Camera,
 } from 'lucide-react';
 import { Atendimento } from '../types';
 
@@ -26,6 +28,7 @@ interface AtendimentosKanbanProps {
   onAbrirDetalhes: (
     atendimento: Atendimento,
     subAba?:
+      | 'FOTOS'
       | 'DIAGNOSTICO'
       | 'ORCAMENTOS'
       | 'APROVACAO'
@@ -49,6 +52,7 @@ interface ColunaDef {
   statusList: string[];
   targetStatus: string;
   subAbaRequerida?:
+    | 'FOTOS'
     | 'DIAGNOSTICO'
     | 'ORCAMENTOS'
     | 'APROVACAO'
@@ -223,71 +227,27 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
       return;
     }
 
-    const origemStatus = draggedAtend.status;
-    const destinoId = col.id;
+    const origemColIndex = COLUNAS.findIndex((c) => c.statusList.includes(draggedAtend.status));
+    const destinoColIndex = COLUNAS.findIndex((c) => c.id === col.id);
+    const isRetorno = destinoColIndex < origemColIndex;
 
-    // Regras de Transição e Guardião da Esteira (DOC-003, DOC-004 e DOC-014)
-
-    // 1. De Recepção (CONFIRMADO) -> Diagnóstico (EM_DIAGNOSTICO)
-    if (origemStatus === 'CONFIRMADO' && destinoId === 'DIAGNOSTICO') {
-      await onAvancarStatus(draggedAtend.id, 'EM_DIAGNOSTICO');
-      setDraggedAtend(null);
-      return;
-    }
-
-    // 2. De Diagnóstico -> Orçamento & Aprovação
-    if (destinoId === 'ORCAMENTO') {
-      onAbrirDetalhes(draggedAtend, 'ORCAMENTOS');
+    // Permite redirecionar o card para qualquer etapa anterior ou avançar livremente com registro em auditoria
+    if (isRetorno) {
+      await onAvancarStatus(draggedAtend.id, col.targetStatus);
       setMensagemRegra(
-        `Abrindo módulo de Orçamento para ${draggedAtend.codigoFormatado}. Conforme DOC-003 (ORC-C01), elabore ou apresente a proposta comercial para avançar.`
+        `Atendimento ${draggedAtend.codigoFormatado} redirecionado para a etapa anterior: "${col.titulo}".`
       );
       setDraggedAtend(null);
       return;
     }
 
-    // 3. De Orçamento -> Execução Mecânica
-    if (destinoId === 'EXECUCAO') {
-      onAbrirDetalhes(draggedAtend, 'ORDEM_SERVICO');
+    // Avanço de etapa no Kanban: atualiza o status imediatamente e oferece abrir os detalhes quando aplicável
+    await onAvancarStatus(draggedAtend.id, col.targetStatus);
+    if (col.subAbaRequerida && (col.id === 'ORCAMENTO' || col.id === 'INSPECAO' || col.id === 'ENTREGA')) {
       setMensagemRegra(
-        `Abrindo Ordem de Serviço para ${draggedAtend.codigoFormatado}. Conforme DOC-004 (OS-C02), a execução depende da aprovação comercial dos itens.`
+        `Atendimento ${draggedAtend.codigoFormatado} movido para "${col.titulo}". Clique em "Detalhes" no card para preencher dados ou cobrar.`
       );
-      setDraggedAtend(null);
-      return;
     }
-
-    // 4. De Execução -> Inspeção de Qualidade
-    if (destinoId === 'INSPECAO') {
-      onAbrirDetalhes(draggedAtend, 'INSPECAO');
-      setMensagemRegra(
-        `Abrindo Inspeção Final para ${draggedAtend.codigoFormatado}. Conforme DOC-003, registre o checklist de qualidade e testes.`
-      );
-      setDraggedAtend(null);
-      return;
-    }
-
-    // 5. Para Pronto / Entrega
-    if (destinoId === 'ENTREGA') {
-      onAbrirDetalhes(draggedAtend, 'FINANCEIRO_ENTREGA');
-      setMensagemRegra(
-        `Abrindo Liberação e Entrega para ${draggedAtend.codigoFormatado}. Conforme DOC-004 (ATE-C01 / HU-022), valide a quitação financeira e o recebedor.`
-      );
-      setDraggedAtend(null);
-      return;
-    }
-
-    // 6. Voltar para Recepção ou saltos diretos não autorizados
-    if (destinoId === 'RECEPCAO') {
-      setMensagemRegra(
-        `O atendimento ${draggedAtend.codigoFormatado} já ultrapassou a fase de recepção. Mudanças regressivas devem ser tratadas pelo painel detalhado.`
-      );
-      setDraggedAtend(null);
-      return;
-    }
-
-    // Caso genérico de salto direto inválido
-    setMensagemRegra(
-      `Transição direta não permitida pelas regras da oficina (DOC-003). Abra os detalhes do atendimento para seguir a jornada autorizada.`
-    );
     setDraggedAtend(null);
   };
 
@@ -381,9 +341,11 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
           alignItems: 'start',
         }}
       >
-        {COLUNAS.map((col) => {
+        {COLUNAS.map((col, colIndex) => {
           const cardsDaColuna = atendimentos.filter((at) => col.statusList.includes(at.status));
           const isOver = dragOverColumnId === col.id;
+          const colAnterior = colIndex > 0 ? COLUNAS[colIndex - 1] : null;
+          const colProxima = colIndex < COLUNAS.length - 1 ? COLUNAS[colIndex + 1] : null;
 
           return (
             <div
@@ -633,9 +595,9 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                           "{atend.queixaPrincipal}"
                         </div>
 
-                        {/* Badges de Medição & Financeiro */}
+                        {/* Badges de Medição, Fotos & Financeiro */}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                          {atend.medicao && (
+                          {atend.medicao && !atend.veiculo.placa.startsWith('SRV') && (
                             <span
                               style={{
                                 fontSize: '0.68rem',
@@ -653,15 +615,48 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                             </span>
                           )}
 
-                          {cobrancaStatus === 'QUITADA' && (
+                          {atend.ordemServico && (
+                            <span className="badge badge-blue" style={{ fontSize: '0.66rem', padding: '1px 6px' }}>
+                              {atend.ordemServico.codigoFormatado}
+                            </span>
+                          )}
+
+                          {(atend.fotosCount || 0) > 0 && (
+                            <span
+                              onClick={() => onAbrirDetalhes(atend, 'FOTOS')}
+                              style={{
+                                fontSize: '0.66rem',
+                                background: 'var(--primary-glow)',
+                                color: 'var(--primary)',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                              title="Ver fotos anexadas"
+                            >
+                              <Camera size={10} /> {atend.fotosCount}
+                            </span>
+                          )}
+
+                          {(cobrancaStatus === 'LIQUIDADA' || cobrancaStatus === 'QUITADA') && (
                             <span className="badge badge-green" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
                               <DollarSign size={10} /> Quitado
                             </span>
                           )}
 
+                          {cobrancaStatus === 'PARCIALMENTE_LIQUIDADA' && (
+                            <span className="badge badge-blue" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                              <DollarSign size={10} /> Parcial
+                            </span>
+                          )}
+
                           {cobrancaStatus === 'PENDENTE' && (
                             <span className="badge badge-amber" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
-                              <DollarSign size={10} /> Aberto
+                              <DollarSign size={10} /> A Receber
                             </span>
                           )}
 
@@ -672,15 +667,17 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                           )}
                         </div>
 
-                        {/* Footer do Card com Botões Rápidos */}
+                        {/* Footer do Card com Botões Bidirecionais (Voltar Etapa / Detalhes / Avançar) */}
                         <div
                           style={{
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
-                            borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                            borderTop: '1px solid var(--border-subtle)',
                             paddingTop: '8px',
                             marginTop: '2px',
+                            gap: '4px',
+                            flexWrap: 'wrap',
                           }}
                         >
                           <span
@@ -696,33 +693,55 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                             {new Date(atend.dataEntrada).toLocaleDateString('pt-BR')}
                           </span>
 
-                          <div style={{ display: 'flex', gap: '6px' }}>
+                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                            {/* Botão Voltar para Etapa Anterior */}
+                            {colAnterior && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await onAvancarStatus(atend.id, colAnterior.targetStatus);
+                                  setMensagemRegra(
+                                    `${atend.codigoFormatado} retornou para "${colAnterior.titulo}".`
+                                  );
+                                }}
+                                className="btn btn-secondary"
+                                title={`Voltar para etapa anterior: ${colAnterior.titulo}`}
+                                style={{
+                                  padding: '4px 7px',
+                                  fontSize: '0.7rem',
+                                }}
+                              >
+                                <ArrowLeft size={12} />
+                              </button>
+                            )}
+
                             {/* Botão de Abrir Detalhes na Sub-Aba Correta */}
                             <button
+                              type="button"
                               onClick={() => onAbrirDetalhes(atend, col.subAbaRequerida || 'DIAGNOSTICO')}
                               className="btn btn-secondary"
-                              title="Abrir detalhes operacionais"
+                              title="Abrir detalhes, fotos e fechamento"
                               style={{
                                 padding: '4px 8px',
                                 fontSize: '0.72rem',
-                                background: 'rgba(255, 255, 255, 0.05)',
                               }}
                             >
                               <ExternalLink size={12} /> Detalhes
                             </button>
 
-                            {/* Botão de Avanço Rápido Contextual */}
-                            {atend.status === 'CONFIRMADO' && (
+                            {/* Botão de Avanço Rápido para Próxima Etapa */}
+                            {colProxima && (
                               <button
-                                onClick={() => onAvancarStatus(atend.id, 'EM_DIAGNOSTICO')}
+                                type="button"
+                                onClick={() => onAvancarStatus(atend.id, colProxima.targetStatus)}
                                 className="btn btn-primary"
-                                title="Iniciar Diagnóstico"
+                                title={`Avançar para: ${colProxima.titulo}`}
                                 style={{
-                                  padding: '4px 8px',
-                                  fontSize: '0.72rem',
+                                  padding: '4px 7px',
+                                  fontSize: '0.7rem',
                                 }}
                               >
-                                Diagnosticar <ArrowRight size={11} />
+                                <ArrowRight size={12} />
                               </button>
                             )}
                           </div>

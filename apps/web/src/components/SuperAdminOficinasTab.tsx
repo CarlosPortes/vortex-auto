@@ -53,7 +53,6 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
   const [novaUf, setNovaUf] = useState('SP');
   const [novaLogoUrl, setNovaLogoUrl] = useState<string>('');
   const [novoPlano, setNovoPlano] = useState<PlanoSistema>('BASICO');
-  const [novoComFotos, setNovoComFotos] = useState(true);
   const [novoAdminNome, setNovoAdminNome] = useState('');
   const [novoAdminEmail, setNovoAdminEmail] = useState('');
   const [novoAdminSenha, setNovoAdminSenha] = useState('');
@@ -110,7 +109,7 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
 
       setFeedback({
         tipo: 'sucesso',
-        texto: `Oficina "${oficina.nomeFantasia}" atualizada para o Plano ${novoPlanoAssinatura} (${novoComFotos ? 'Com Fotos' : 'Sem Fotos'})!`,
+        texto: `Oficina "${oficina.nomeFantasia}" atualizada para o Plano ${novoPlanoAssinatura}!`,
       });
     } else {
       setFeedback({
@@ -211,7 +210,7 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
         uf: novaUf,
         logoUrl: novaLogoUrl || null,
         planoAssinatura: novoPlano,
-        comFotos: novoComFotos,
+        comFotos: true,
         nomeAdmin: novoAdminNome,
         emailAdmin: novoAdminEmail,
         senhaAdmin: novoAdminSenha,
@@ -811,7 +810,7 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
                         type="button"
                         disabled={isSalvando}
                         onClick={() =>
-                          handleAlterarPlanoOficina(oficina, 'AVANCADO', oficina.comFotos)
+                          handleAlterarPlanoOficina(oficina, 'AVANCADO', true)
                         }
                         style={{
                           padding: '6px 12px',
@@ -828,32 +827,22 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
                       </button>
                     </div>
 
-                    {/* Toggle Add-on de Fotos */}
-                    <button
-                      type="button"
-                      disabled={isSalvando}
-                      onClick={() =>
-                        handleAlterarPlanoOficina(oficina, oficina.planoAssinatura, !oficina.comFotos)
-                      }
+                    <span
                       style={{
-                        padding: '7px 12px',
+                        padding: '6px 10px',
                         borderRadius: '8px',
-                        border: oficina.comFotos
-                          ? '1px solid rgba(16, 185, 129, 0.5)'
-                          : '1px solid var(--border-subtle)',
-                        background: oficina.comFotos ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-subtle)',
-                        color: oficina.comFotos ? '#10b981' : 'var(--text-muted)',
-                        fontSize: '0.76rem',
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        background: 'rgba(16, 185, 129, 0.1)',
+                        color: '#10b981',
+                        fontSize: '0.74rem',
                         fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: '5px',
                       }}
                     >
-                      <Camera size={14} />
-                      {oficina.comFotos ? '📸 Fotos Ativas' : '🚫 Sem Fotos'}
-                    </button>
+                      <Camera size={13} /> Fotos Inclusas
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1076,23 +1065,9 @@ export const SuperAdminOficinasTab: React.FC<SuperAdminOficinasTabProps> = ({
                   ))}
                 </div>
 
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    marginTop: '10px',
-                    fontSize: '0.82rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={novoComFotos}
-                    onChange={(e) => setNovoComFotos(e.target.checked)}
-                  />
-                  Habilitar Módulo de Fotos (Antes / Durante / Depois) na Ordem de Serviço
-                </label>
+                <div style={{ fontSize: '0.76rem', color: '#10b981', marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+                  <Camera size={14} /> Fotos no atendimento e em todas as etapas já estão inclusas em todos os planos.
+                </div>
               </div>
 
               <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', marginTop: '4px' }}>

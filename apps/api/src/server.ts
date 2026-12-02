@@ -18,19 +18,21 @@ import { financeiroRoutes } from './routes/financeiro.routes.js';
 import { complementosRoutes } from './routes/complementos.routes.js';
 import { comprasRoutes } from './routes/compras.routes.js';
 import { vendasBalcaoRoutes } from './routes/vendas-balcao.routes.js';
+import { PerfilAcesso, PermissaoAcesso } from '@vortex/shared';
 import { prisma } from './prisma.js';
 
 dotenv.config();
 
 const app = Fastify({
   logger: process.env.NODE_ENV === 'development',
-  bodyLimit: 15 * 1024 * 1024, // 15MB para suportar upload de fotos de antes/durante/depois da OS
+  bodyLimit: 25 * 1024 * 1024, // 25MB para suportar upload de fotos em todo o atendimento
 });
 
 async function garantirSchemaAtualizado() {
   const comandosSql = [
     `ALTER TABLE empresas ADD COLUMN IF NOT EXISTS plano_assinatura TEXT NOT NULL DEFAULT 'BASICO'`,
-    `ALTER TABLE empresas ADD COLUMN IF NOT EXISTS com_fotos BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE empresas ADD COLUMN IF NOT EXISTS com_fotos BOOLEAN NOT NULL DEFAULT true`,
+    `UPDATE empresas SET com_fotos = true WHERE com_fotos = false`,
     `ALTER TABLE empresas ADD COLUMN IF NOT EXISTS logo_url TEXT`,
     `CREATE TABLE IF NOT EXISTS servicos_catalogo (
       id TEXT PRIMARY KEY,
@@ -50,13 +52,18 @@ async function garantirSchemaAtualizado() {
     `CREATE TABLE IF NOT EXISTS fotos_os (
       id TEXT PRIMARY KEY,
       empresa_id TEXT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
-      ordem_servico_id TEXT NOT NULL REFERENCES ordens_servico(id) ON DELETE CASCADE,
+      atendimento_id TEXT REFERENCES atendimentos(id) ON DELETE CASCADE,
+      ordem_servico_id TEXT REFERENCES ordens_servico(id) ON DELETE CASCADE,
       etapa TEXT NOT NULL DEFAULT 'ANTES',
       legenda TEXT NOT NULL,
       url TEXT NOT NULL,
       criado_em TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
+    `ALTER TABLE fotos_os ADD COLUMN IF NOT EXISTS atendimento_id TEXT REFERENCES atendimentos(id) ON DELETE CASCADE`,
+    `ALTER TABLE fotos_os ALTER COLUMN ordem_servico_id DROP NOT NULL`,
     `CREATE INDEX IF NOT EXISTS fotos_os_empresa_id_ordem_servico_id_idx ON fotos_os(empresa_id, ordem_servico_id)`,
+    `CREATE INDEX IF NOT EXISTS fotos_os_empresa_id_atendimento_id_idx ON fotos_os(empresa_id, atendimento_id)`,
+    `UPDATE fotos_os f SET atendimento_id = os.atendimento_id FROM ordens_servico os WHERE f.ordem_servico_id = os.id AND f.atendimento_id IS NULL`,
     `UPDATE usuarios SET super_admin = true WHERE email = 'admin@vortexauto.com.br'`,
   ];
 
@@ -66,6 +73,78 @@ async function garantirSchemaAtualizado() {
     } catch (err) {
       console.warn('⚠️ [Schema Sync] Aviso ao executar comando DDL:', err);
     }
+  }
+
+  // Garantir matriz de permissões RBAC para todos os perfis operacionais (GESTOR, RECEPCAO, TECNICO, INSPETOR, FINANCEIRO)
+  try {
+    const mapaPermissoesPorPerfil: Record<string, PermissaoAcesso[]> = {
+      [PerfilAcesso.GESTOR]: Object.values(PermissaoAcesso),
+      [PerfilAcesso.RECEPCAO]: [
+        PermissaoAcesso.CLIENTE_GERENCIAR,
+        PermissaoAcesso.VEICULO_GERENCIAR,
+        PermissaoAcesso.ATENDIMENTO_ABRIR,
+        PermissaoAcesso.ATENDIMENTO_EDITAR,
+        PermissaoAcesso.ORCAMENTO_CRIAR,
+        PermissaoAcesso.ORCAMENTO_APRESENTAR,
+        PermissaoAcesso.ORCAMENTO_DECIDIR,
+        PermissaoAcesso.OS_INICIAR,
+        PermissaoAcesso.ENTREGA_LIBERAR,
+        PermissaoAcesso.COBRANCA_GERAR,
+        PermissaoAcesso.RECEBIMENTO_REGISTRAR,
+      ],
+      [PerfilAcesso.TECNICO]: [
+        PermissaoAcesso.DIAGNOSTICO_REGISTRAR,
+        PermissaoAcesso.ORCAMENTO_CRIAR,
+        PermissaoAcesso.OS_INICIAR,
+        PermissaoAcesso.OS_EXECUTAR,
+        PermissaoAcesso.OS_CONCLUIR,
+        PermissaoAcesso.ESTOQUE_RESERVAR,
+        PermissaoAcesso.ESTOQUE_CONSUMIR,
+      ],
+      [PerfilAcesso.INSPETOR]: [
+        PermissaoAcesso.DIAGNOSTICO_REGISTRAR,
+        PermissaoAcesso.OS_EXECUTAR,
+        PermissaoAcesso.OS_CONCLUIR,
+        PermissaoAcesso.INSPECAO_EXECUTAR,
+        PermissaoAcesso.ENTREGA_LIBERAR,
+      ],
+      [PerfilAcesso.FINANCEIRO]: [
+        PermissaoAcesso.CLIENTE_GERENCIAR,
+        PermissaoAcesso.ORCAMENTO_APRESENTAR,
+        PermissaoAcesso.ORCAMENTO_DECIDIR,
+        PermissaoAcesso.COBRANCA_GERAR,
+        PermissaoAcesso.RECEBIMENTO_REGISTRAR,
+        PermissaoAcesso.RECEBIMENTO_ESTORNAR,
+        PermissaoAcesso.ENTREGA_LIBERAR,
+        PermissaoAcesso.RELATORIOS_VISUALIZAR,
+      ],
+    };
+
+    const [perfisDb, permissoesDb] = await Promise.all([
+      prisma.perfil.findMany(),
+      prisma.permissao.findMany(),
+    ]);
+
+    const perfilByCod = new Map(perfisDb.map((p) => [p.codigo, p.id]));
+    const permByCod = new Map(permissoesDb.map((p) => [p.codigo, p.id]));
+
+    for (const [codigoPerfil, listaPerms] of Object.entries(mapaPermissoesPorPerfil)) {
+      const perfilId = perfilByCod.get(codigoPerfil);
+      if (!perfilId) continue;
+
+      for (const codPerm of listaPerms) {
+        const permissaoId = permByCod.get(codPerm);
+        if (!permissaoId) continue;
+
+        await prisma.perfilPermissao.upsert({
+          where: { perfilId_permissaoId: { perfilId, permissaoId } },
+          update: {},
+          create: { perfilId, permissaoId },
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ [RBAC Sync] Aviso ao sincronizar permissões dos perfis:', err);
   }
 }
 

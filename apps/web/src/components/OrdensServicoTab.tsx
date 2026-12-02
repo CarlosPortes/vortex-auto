@@ -1498,7 +1498,15 @@ export const OrdensServicoTab: React.FC = () => {
                       },
                     ] as const
                   ).map((col) => {
-                    const fotosDaEtapa = (fotosOS[osSelecionada.id] || []).filter((f) => f.etapa === col.key);
+                    const etapasDaColuna =
+                      col.key === 'ANTES'
+                        ? ['ANTES', 'RECEPCAO', 'DIAGNOSTICO']
+                        : col.key === 'DEPOIS'
+                        ? ['DEPOIS', 'INSPECAO', 'ENTREGA']
+                        : ['DURANTE'];
+                    const fotosDaEtapa = (fotosOS[osSelecionada.id] || []).filter((f) =>
+                      etapasDaColuna.includes(f.etapa)
+                    );
 
                     return (
                       <div

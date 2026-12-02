@@ -148,6 +148,9 @@ export interface Atendimento {
   medicao?: MedicaoVeiculo | null;
   cobranca?: Cobranca | null;
   entrega?: EntregaVeiculo | null;
+  ordemServico?: { id: string; codigoFormatado: string; status: string } | null;
+  fotosCount?: number;
+  fotos?: FotoEtapaOS[];
   garantiasOrigem?: GarantiaAtendimento[];
   garantiaGerada?: GarantiaAtendimento | null;
   servicosTerceiros?: ServicoTerceiro[];
@@ -646,7 +649,7 @@ export interface ServicoCatalogo {
 
 export interface FotoEtapaOS {
   id: string;
-  etapa: 'ANTES' | 'DURANTE' | 'DEPOIS';
+  etapa: 'RECEPCAO' | 'DIAGNOSTICO' | 'ANTES' | 'DURANTE' | 'DEPOIS' | 'INSPECAO' | 'ENTREGA' | string;
   legenda: string;
   url: string;
   dataHora: string;
