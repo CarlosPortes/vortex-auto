@@ -234,12 +234,22 @@ export const AtendimentosTab: React.FC<AtendimentosTabProps> = ({ onIrParaClient
 
       {/* Barra de Filtros Rápidos (Visível no modo Lista ou para refinar o Kanban) */}
       <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
-        {['TODOS', 'CONFIRMADO', 'EM_DIAGNOSTICO', 'EM_EXECUCAO', 'PRONTO_PARA_ENTREGA'].map((st) => (
+        {[
+          'TODOS',
+          'CONFIRMADO',
+          'EM_DIAGNOSTICO',
+          'ORCAMENTO_PENDENTE',
+          'AGUARDANDO_APROVACAO',
+          'EM_EXECUCAO',
+          'AGUARDANDO_INSPECAO',
+          'PRONTO_PARA_ENTREGA',
+          'ENTREGUE',
+        ].map((st) => (
           <button
             key={st}
             onClick={() => setFiltroStatus(st)}
             className={`btn ${filtroStatus === st ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ fontSize: '0.8rem', padding: '6px 14px' }}
+            style={{ fontSize: '0.76rem', padding: '6px 12px', whiteSpace: 'nowrap' }}
           >
             {st === 'TODOS' ? 'Todos os Status' : st.replace(/_/g, ' ')}
           </button>

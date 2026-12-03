@@ -410,7 +410,9 @@ export async function atendimentosRoutes(app: FastifyInstance) {
     }
 
     const dataUpdate: any = { status: novoStatus };
-    if (novoStatus !== StatusAtendimento.ENTREGUE && atendimento.finalizadoEm) {
+    if (novoStatus === StatusAtendimento.ENTREGUE && !atendimento.finalizadoEm) {
+      dataUpdate.finalizadoEm = new Date();
+    } else if (novoStatus !== StatusAtendimento.ENTREGUE && atendimento.finalizadoEm) {
       dataUpdate.finalizadoEm = null;
     }
 

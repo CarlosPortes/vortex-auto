@@ -298,7 +298,7 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
       }
     }
 
-    if (res.sucesso && res.dados?.id && (gerarOSImediata || modalidadeObjeto === 'BANCADA')) {
+    if (res.sucesso && res.dados?.id && gerarOSImediata) {
       const atendId = res.dados.id;
       const srvSelecionado = catalogoServicos.find((s) => s.id === servicoCatalogoId);
       const descAtividade = srvSelecionado
@@ -449,9 +449,8 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
                 type="button"
                 onClick={() => {
                   setModalidadeObjeto('BANCADA');
-                  setGerarOSImediata(true);
                   if (!queixaPrincipal) {
-                    setQueixaPrincipal('Solda e recuperação de ferramenta de trabalho');
+                    setQueixaPrincipal('Solda e recuperação de ferramenta / peça');
                   }
                 }}
                 style={{
@@ -602,7 +601,6 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
                         setQueixaPrincipal(
                           `${srv.nome}${objetoBancadaNome ? ` em ${objetoBancadaNome}` : ''}${srv.descricaoPadrao ? ` — ${srv.descricaoPadrao}` : ''}`
                         );
-                        setGerarOSImediata(true);
                       }
                     }}
                     className="input-field"
@@ -642,10 +640,10 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
               >
                 <input
                   type="checkbox"
-                  checked={gerarOSImediata || modalidadeObjeto === 'BANCADA'}
+                  checked={gerarOSImediata}
                   onChange={(e) => setGerarOSImediata(e.target.checked)}
                 />
-                ⚡ Já gerar a Ordem de Serviço (OS) pronta com este serviço e valor para faturamento rápido
+                ⚡ Pular Recepção/Orçamento e já abrir direto em Execução (OS pronta — opcional apenas se já aprovado no balcão)
               </label>
             </div>
 
@@ -758,23 +756,39 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
             {/* Avarias e Pertences */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="input-label">Avarias Prévias na Lataria / Vidros</label>
+                <label className="input-label">
+                  {modalidadeObjeto === 'BANCADA'
+                    ? 'Estado Inicial / Danos da Peça ou Objeto'
+                    : 'Avarias Prévias na Lataria / Vidros'}
+                </label>
                 <input
                   type="text"
                   value={avariasPrevias}
                   onChange={(e) => setAvariasPrevias(e.target.value)}
-                  placeholder="Ex: Risco na porta do motorista, para-brisa trincado"
+                  placeholder={
+                    modalidadeObjeto === 'BANCADA'
+                      ? 'Ex: Cabo solto, trinca na base metálica, ferrugem...'
+                      : 'Ex: Risco na porta do motorista, para-brisa trincado'
+                  }
                   className="input-field"
                 />
               </div>
 
               <div>
-                <label className="input-label">Pertences Deixados no Interior</label>
+                <label className="input-label">
+                  {modalidadeObjeto === 'BANCADA'
+                    ? 'Acessórios / Itens Deixados Junto'
+                    : 'Pertences Deixados no Interior'}
+                </label>
                 <input
                   type="text"
                   value={pertencesDeixados}
                   onChange={(e) => setPertencesDeixados(e.target.value)}
-                  placeholder="Ex: Cadeira de bebê, cabo de celular no console"
+                  placeholder={
+                    modalidadeObjeto === 'BANCADA'
+                      ? 'Ex: Parafusos, capa protetora, suporte original'
+                      : 'Ex: Cadeira de bebê, cabo de celular no console'
+                  }
                   className="input-field"
                 />
               </div>

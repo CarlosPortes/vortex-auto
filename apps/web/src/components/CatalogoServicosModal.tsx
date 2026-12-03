@@ -6,6 +6,7 @@ import {
   Trash2,
   X,
   Check,
+  Pencil,
 } from 'lucide-react';
 import { ServicoCatalogo } from '../types';
 import { apiRequest } from '../api';
@@ -136,8 +137,10 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
   const [busca, setBusca] = useState('');
   const [filtroCat, setFiltroCat] = useState<string>('TODAS');
   const [criandoNovo, setCriandoNovo] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
 
-  // Form Novo Serviço
+  // Form Novo / Editar Serviço
+  const [novoCodigo, setNovoCodigo] = useState('');
   const [novoNome, setNovoNome] = useState('');
   const [novaCat, setNovaCat] = useState<ServicoCatalogo['categoria']>('SOLDA_SERRALHERIA');
   const [novoValor, setNovoValor] = useState<number>(50);
@@ -156,12 +159,53 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
       .catch(() => {});
   }, []);
 
+  const abrirEdicao = (srv: ServicoCatalogo) => {
+    setEditandoId(srv.id);
+    setNovoCodigo(srv.codigo);
+    setNovoNome(srv.nome);
+    setNovaCat(srv.categoria);
+    setNovoValor(Number(srv.valorSugerido) || 0);
+    setNovoTempo(Number(srv.tempoEstimadoMinutos) || 30);
+    setNovaDesc(srv.descricaoPadrao || '');
+    setCriandoNovo(true);
+  };
+
   const handleCriarServico = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!novoNome.trim()) return;
 
-    const proximoNum = servicos.length + 1;
-    const codigoGerado = `SRV-${String(proximoNum).padStart(3, '0')}`;
+    if (editandoId) {
+      const res = await apiRequest<ServicoCatalogo>(`/os/catalogo-servicos/${editandoId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          codigo: novoCodigo.trim() || undefined,
+          nome: novoNome.trim(),
+          categoria: novaCat,
+          valorSugerido: Number(novoValor) || 0,
+          tempoEstimadoMinutos: Number(novoTempo) || 30,
+          descricaoPadrao: novaDesc.trim(),
+        }),
+      });
+
+      if (res.sucesso && res.dados) {
+        const atualizados = servicos.map((s) => (s.id === editandoId ? res.dados! : s));
+        setServicos(atualizados);
+        salvarCatalogoServicos(atualizados);
+      }
+      setEditandoId(null);
+      setNovoCodigo('');
+      setNovoNome('');
+      setNovaDesc('');
+      setCriandoNovo(false);
+      return;
+    }
+
+    const maxNum = servicos.reduce((max, item) => {
+      const match = item.codigo.match(/(\d+)$/);
+      const n = match ? Number(match[1]) : 0;
+      return n > max ? n : max;
+    }, servicos.length);
+    const codigoGerado = `SRV-${String(maxNum + 1).padStart(3, '0')}`;
 
     const res = await apiRequest<ServicoCatalogo>('/os/catalogo-servicos', {
       method: 'POST',
@@ -190,6 +234,7 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
     const atualizados = [novo, ...servicos.filter((s) => s.codigo !== novo.codigo)];
     setServicos(atualizados);
     salvarCatalogoServicos(atualizados);
+    setNovoCodigo('');
     setNovoNome('');
     setNovaDesc('');
     setCriandoNovo(false);
@@ -274,10 +319,20 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
 
           <button
             type="button"
-            onClick={() => setCriandoNovo(!criandoNovo)}
+            onClick={() => {
+              if (criandoNovo && !editandoId) {
+                setCriandoNovo(false);
+              } else {
+                setEditandoId(null);
+                setNovoCodigo('');
+                setNovoNome('');
+                setNovaDesc('');
+                setCriandoNovo(true);
+              }
+            }}
             className="btn btn-primary"
           >
-            <Plus size={16} /> {criandoNovo ? 'Fechar Formulário' : 'Cadastrar Novo Serviço'}
+            <Plus size={16} /> {criandoNovo && !editandoId ? 'Fechar Formulário' : 'Cadastrar Novo Serviço'}
           </button>
         </div>
 
@@ -317,8 +372,8 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
               gap: '12px',
             }}
           >
-            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--primary)' }}>
-              + Cadastrar Novo Serviço Padronizado na Oficina
+            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: editandoId ? 'var(--accent-amber)' : 'var(--primary)' }}>
+              {editandoId ? `✏️ Editando Serviço (${novoCodigo})` : '+ Cadastrar Novo Serviço Padronizado na Oficina'}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
@@ -386,11 +441,18 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" onClick={() => setCriandoNovo(false)} className="btn btn-secondary">
+              <button
+                type="button"
+                onClick={() => {
+                  setCriandoNovo(false);
+                  setEditandoId(null);
+                }}
+                className="btn btn-secondary"
+              >
                 Cancelar
               </button>
               <button type="submit" className="btn btn-primary">
-                <Check size={16} /> Salvar no Catálogo
+                <Check size={16} /> {editandoId ? 'Atualizar Serviço' : 'Salvar no Catálogo'}
               </button>
             </div>
           </form>
@@ -460,6 +522,15 @@ export const CatalogoServicosModal: React.FC<CatalogoServicosModalProps> = ({
                         <Check size={14} /> Usar na OS
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicao(srv)}
+                      style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', padding: '4px' }}
+                      title="Editar serviço"
+                    >
+                      <Pencil size={15} />
+                    </button>
 
                     <button
                       type="button"

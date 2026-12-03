@@ -27,6 +27,7 @@ import {
   Calculator,
   Printer,
   ZoomIn,
+  MessageCircle,
 } from 'lucide-react';
 import {
   Atendimento,
@@ -39,18 +40,19 @@ import {
   ServicoTerceiro,
   GarantiaAtendimento,
   FotoEtapaOS,
+  ServicoCatalogo,
 } from '../types';
 import { apiRequest } from '../api';
 import { ModalCalculadoraMaquininha } from './ModalCalculadoraMaquininha';
 
 const ETAPAS_ATENDIMENTO = [
-  { id: 'CONFIRMADO', label: '1. Recepção / Triagem' },
+  { id: 'CONFIRMADO', label: '1. Recepção / Entrada' },
   { id: 'EM_DIAGNOSTICO', label: '2. Diagnóstico Técnico' },
   { id: 'ORCAMENTO_PENDENTE', label: '3. Orçamento Pendente' },
   { id: 'AGUARDANDO_APROVACAO', label: '4. Aguardando Aprovação' },
-  { id: 'EM_EXECUCAO', label: '5. Em Execução (Oficina)' },
+  { id: 'EM_EXECUCAO', label: '5. Execução / Serviços' },
   { id: 'AGUARDANDO_INSPECAO', label: '6. Inspeção de Qualidade' },
-  { id: 'PRONTO_PARA_ENTREGA', label: '7. Pronto para Entrega' },
+  { id: 'PRONTO_PARA_ENTREGA', label: '7. Pronto p/ Retirada' },
   { id: 'ENTREGUE', label: '8. Entregue / Concluído' },
 ];
 
@@ -228,14 +230,23 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
   // Estado Orçamentos
   const [versoes, setVersoes] = useState<VersaoOrcamento[]>([]);
   const [versaoSelecionada, setVersaoSelecionada] = useState<VersaoOrcamento | null>(null);
+  const [catalogoServicos, setCatalogoServicos] = useState<ServicoCatalogo[]>([]);
+
+  const isObjetoBancada = atendimento.veiculo.placa.startsWith('SRV');
 
   // Form Novo Orçamento
   const [criandoVersao, setCriandoVersao] = useState(false);
   const [itensNovoOrcamento, setItensNovoOrcamento] = useState<
     Array<{ tipo: 'PECA' | 'SERVICO'; descricao: string; quantidade: number; unidadeMedida: string; valorUnitario: number; valorDesconto: number }>
   >([
-    { tipo: 'SERVICO', descricao: 'Diagnóstico e Mão de Obra de Troca de Pastilhas', quantidade: 1, unidadeMedida: 'HR', valorUnitario: 180, valorDesconto: 0 },
-    { tipo: 'PECA', descricao: 'Jogo de Pastilhas de Freio Dianteiro Cerâmica', quantidade: 1, unidadeMedida: 'JG', valorUnitario: 320, valorDesconto: 0 },
+    {
+      tipo: 'SERVICO',
+      descricao: atendimento.queixaPrincipal || 'Mão de Obra / Serviço Técnico',
+      quantidade: 1,
+      unidadeMedida: 'UN',
+      valorUnitario: 0,
+      valorDesconto: 0,
+    },
   ]);
   const [validadeDias, setValidadeDias] = useState(10);
   const [obsComerciais, setObsComerciais] = useState('');
@@ -253,7 +264,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
 
   const carregarDadosComerciais = async () => {
     setErrorMsg('');
-    const [resDiag, resOrc, resOS, resInsp, resCob, resEnt, resDetalhe, resFotos] = await Promise.all([
+    const [resDiag, resOrc, resOS, resInsp, resCob, resEnt, resDetalhe, resFotos, resCat] = await Promise.all([
       apiRequest<Diagnostico[]>(`/atendimentos/${atendimento.id}/diagnostico`),
       apiRequest<VersaoOrcamento[]>(`/atendimentos/${atendimento.id}/orcamentos`),
       apiRequest<OrdemServico>(`/os/atendimento/${atendimento.id}`),
@@ -262,6 +273,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       apiRequest<EntregaVeiculo>(`/atendimentos/${atendimento.id}/entrega`),
       apiRequest<any>(`/atendimentos/${atendimento.id}`),
       apiRequest<FotoEtapaOS[]>(`/atendimentos/${atendimento.id}/fotos`),
+      apiRequest<ServicoCatalogo[]>('/os/catalogo-servicos'),
     ]);
 
     if (resDiag.sucesso && resDiag.dados) {
@@ -313,6 +325,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     if (resFotos.sucesso && resFotos.dados) {
       setFotosAtendimento(resFotos.dados);
     }
+    if (resCat.sucesso && Array.isArray(resCat.dados)) {
+      setCatalogoServicos(resCat.dados);
+    }
   };
 
   const handleAlterarEtapa = async (novoStatus: string) => {
@@ -339,10 +354,14 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     }
   };
 
-  const handleUploadFotosProcesso = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadFotosProcesso = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    etapaOverride?: string
+  ) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    const etapaAlvo = etapaOverride || etapaFoto;
     setEnviandoFoto(true);
     setErrorMsg('');
     setSucessoMsg('');
@@ -354,7 +373,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
         const res = await apiRequest(`/atendimentos/${atendimento.id}/fotos`, {
           method: 'POST',
           body: JSON.stringify({
-            etapa: etapaFoto,
+            etapa: etapaAlvo,
             legenda: descricaoFoto.trim() || file.name.replace(/\.[^/.]+$/, ''),
             url: dataUrl,
           }),
@@ -373,9 +392,59 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     setEnviandoFoto(false);
     if (enviadas > 0) {
       setDescricaoFoto('');
-      setSucessoMsg(`${enviadas} foto(s) anexada(s) ao atendimento!`);
+      setSucessoMsg(`${enviadas} foto(s) anexada(s) na etapa ${etapaAlvo}!`);
       carregarDadosComerciais();
       onUpdated();
+    }
+  };
+
+  const handleEnviarOrcamentoWhatsApp = async (v: VersaoOrcamento) => {
+    const fmt = (val: number) =>
+      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
+
+    const telLimpo = (atendimento.cliente.telefone || '').replace(/\D/g, '');
+    const foneWhats = telLimpo.length >= 10 && !telLimpo.startsWith('55') ? `55${telLimpo}` : telLimpo;
+
+    const alvoTexto = isObjetoBancada
+      ? `*Objeto / Item:* ${atendimento.veiculo.modelo} (${atendimento.veiculo.placa})`
+      : `*Veículo:* ${atendimento.veiculo.marca} ${atendimento.veiculo.modelo} — Placa *${atendimento.veiculo.placa}*`;
+
+    const linhasItens = v.itens
+      .map(
+        (it, idx) =>
+          `${idx + 1}. [${it.tipo === 'SERVICO' ? 'Serviço' : 'Peça'}] ${it.descricao} (${Number(it.quantidade)} ${it.unidadeMedida}) — *${fmt(Number(it.valorTotal))}*`
+      )
+      .join('\n');
+
+    const msg = [
+      `Olá, *${atendimento.cliente.nomeRazao}*! Segue o orçamento referente ao seu atendimento *${atendimento.codigoFormatado}* (Proposta v${v.numeroVersao}):`,
+      '',
+      alvoTexto,
+      `*Solicitação:* ${atendimento.queixaPrincipal}`,
+      '',
+      '*Itens do Orçamento:*',
+      linhasItens,
+      '',
+      `*Valor Total:* ${fmt(Number(v.valorTotalFinal))}`,
+      v.validadeDias ? `*Validade:* ${v.validadeDias} dia(s)` : '',
+      v.observacoesComerciais ? `*Condições:* ${v.observacoesComerciais}` : '',
+      '',
+      'Por favor, responda esta mensagem confirmando a *APROVAÇÃO* (total ou dos itens desejados) para iniciarmos a execução!',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const urlWhats = foneWhats
+      ? `https://wa.me/${foneWhats}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+
+    window.open(urlWhats, '_blank', 'noopener,noreferrer');
+
+    // Se ainda for rascunho, marca automaticamente como APRESENTADO (Aguardando Aprovação)
+    if (v.status === 'RASCUNHO') {
+      await handleApresentarProposta(v.id);
+    } else {
+      setSucessoMsg('WhatsApp aberto com o orçamento formatado para envio ao cliente!');
     }
   };
 
@@ -945,7 +1014,15 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
             </div>
             <div style={{ display: 'flex', gap: '16px', fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px', flexWrap: 'wrap' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Car size={15} color="var(--primary)" /> {atendimento.veiculo.marca} {atendimento.veiculo.modelo} ({atendimento.veiculo.placa})
+                {isObjetoBancada ? (
+                  <>
+                    <Wrench size={15} color="#f59e0b" /> Objeto / Item: <strong>{atendimento.veiculo.modelo}</strong> ({atendimento.veiculo.placa})
+                  </>
+                ) : (
+                  <>
+                    <Car size={15} color="var(--primary)" /> {atendimento.veiculo.marca} {atendimento.veiculo.modelo} ({atendimento.veiculo.placa})
+                  </>
+                )}
               </span>
               <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <User size={15} /> {atendimento.cliente.nomeRazao}
@@ -1322,21 +1399,79 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
               </div>
             )}
 
+            {/* Fotos do Diagnóstico Técnico (Acesso direto sem trocar de aba) */}
+            <div style={{
+              background: 'rgba(139, 92, 246, 0.06)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '14px 16px',
+              marginBottom: '16px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Camera size={16} color="#8b5cf6" /> Fotos do Diagnóstico ({fotosAtendimento.filter((f) => f.etapa === 'DIAGNOSTICO').length})
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    Anexe fotos das avarias, desmontagem ou peça para comprovar o laudo técnico ao cliente.
+                  </div>
+                </div>
+                <label className="btn btn-secondary" style={{ cursor: enviandoFoto ? 'wait' : 'pointer', fontSize: '0.78rem', padding: '6px 12px' }}>
+                  <Upload size={14} /> {enviandoFoto ? 'Enviando...' : '+ Anexar Fotos do Diagnóstico'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={enviandoFoto}
+                    onChange={(e) => handleUploadFotosProcesso(e, 'DIAGNOSTICO')}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+              {fotosAtendimento.filter((f) => f.etapa === 'DIAGNOSTICO').length > 0 && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+                  {fotosAtendimento
+                    .filter((f) => f.etapa === 'DIAGNOSTICO')
+                    .map((foto) => (
+                      <img
+                        key={foto.id}
+                        src={foto.url}
+                        alt={foto.legenda}
+                        onClick={() => setFotoZoom(foto)}
+                        style={{
+                          width: '74px',
+                          height: '58px',
+                          objectFit: 'cover',
+                          borderRadius: '6px',
+                          border: '1px solid var(--border-subtle)',
+                          cursor: 'pointer',
+                        }}
+                        title={foto.legenda}
+                      />
+                    ))}
+                </div>
+              )}
+            </div>
+
             {/* Formulário Novo Diagnóstico */}
             <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
               <h4 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Stethoscope size={18} color="var(--primary)" /> Registrar Novo Diagnóstico Técnico (HU-010)
+                <Stethoscope size={18} color="var(--primary)" /> Registrar Novo Laudo / Diagnóstico Técnico
               </h4>
 
               <form onSubmit={handleSalvarDiagnostico} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div>
-                  <label className="input-label">Constatações da Desmontagem / Falhas Identificadas</label>
+                  <label className="input-label">Constatações da Avaliação / Desmontagem / Falhas Identificadas</label>
                   <textarea
                     required
                     rows={2}
                     value={constatacoes}
                     onChange={(e) => setConstatacoes(e.target.value)}
-                    placeholder="Ex: Pastilhas de freio dianteiras gastas abaixo do limite mínimo (menos de 2mm), discos com sulcos acentuados..."
+                    placeholder={
+                      isObjetoBancada
+                        ? 'Ex: Trinca estrutural na base metálica, necessidade de reforço com solda MIG e acabamento...'
+                        : 'Ex: Pastilhas de freio dianteiras gastas abaixo do limite mínimo (menos de 2mm), discos com sulcos acentuados...'
+                    }
                     className="input-field"
                   />
                 </div>
@@ -1348,7 +1483,11 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     rows={2}
                     value={relatoTecnico}
                     onChange={(e) => setRelatoTecnico(e.target.value)}
-                    placeholder="Ex: Teste de rodagem comprovou trepidação no pedal. Verificação em elevador constatou folga zero nos pivôs, porém desgaste crítico no sistema de frenagem..."
+                    placeholder={
+                      isObjetoBancada
+                        ? 'Ex: Inspeção na bancada identificou fadiga na solda antiga e desalinhamento do encaixe...'
+                        : 'Ex: Teste de rodagem comprovou trepidação no pedal. Verificação em elevador constatou desgaste crítico no sistema de frenagem...'
+                    }
                     className="input-field"
                   />
                 </div>
@@ -1374,15 +1513,27 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                       type="text"
                       value={procedimentoRecomendado}
                       onChange={(e) => setProcedimentoRecomendado(e.target.value)}
-                      placeholder="Ex: Substituição das pastilhas e retífica/troca dos discos dianteiros"
+                      placeholder={
+                        isObjetoBancada
+                          ? 'Ex: Solda reforçada, desempeno na bancada e pintura protetiva'
+                          : 'Ex: Substituição das pastilhas e retífica/troca dos discos dianteiros'
+                      }
                       className="input-field"
                     />
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', flexWrap: 'wrap', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSubAba('ORCAMENTOS')}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.82rem' }}
+                  >
+                    Avançar para Montar Orçamento <ArrowRight size={14} />
+                  </button>
                   <button type="submit" disabled={salvandoDiag} className="btn btn-primary">
-                    {salvandoDiag ? 'Registrando...' : 'Gravar Parecer Técnico'}
+                    {salvandoDiag ? 'Registrando...' : 'Gravar Laudo Técnico'}
                   </button>
                 </div>
               </form>
@@ -1420,17 +1571,49 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                             </span>
                           </div>
 
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '1.2rem', fontWeight: 800, color: '#34d399' }}>
                               R$ {Number(v.valorTotalFinal).toFixed(2)}
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => handleEnviarOrcamentoWhatsApp(v)}
+                              className="btn btn-primary"
+                              style={{
+                                fontSize: '0.78rem',
+                                padding: '6px 12px',
+                                background: '#16a34a',
+                                borderColor: '#16a34a',
+                              }}
+                              title={`Enviar orçamento pelo WhatsApp para ${atendimento.cliente.telefone || 'cliente'}`}
+                            >
+                              <MessageCircle size={14} /> Enviar no WhatsApp
+                            </button>
                             {v.status === 'RASCUNHO' && (
                               <button
                                 onClick={() => handleApresentarProposta(v.id)}
                                 className="btn btn-secondary"
-                                style={{ fontSize: '0.8rem', padding: '6px 12px' }}
+                                style={{ fontSize: '0.78rem', padding: '6px 10px' }}
                               >
-                                <Send size={14} /> Apresentar ao Cliente
+                                <Send size={14} /> Marcar Apresentado
+                              </button>
+                            )}
+                            {v.status !== 'APROVADA_TOTAL' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVersaoSelecionada(v);
+                                  const inicial: Record<string, 'APROVADO' | 'RECUSADO'> = {};
+                                  v.itens.forEach((it) => {
+                                    inicial[it.id] = it.decisao === 'RECUSADO' ? 'RECUSADO' : 'APROVADO';
+                                  });
+                                  setDecisoesItens(inicial);
+                                  setSubAba('APROVACAO');
+                                }}
+                                className="btn btn-secondary"
+                                style={{ fontSize: '0.78rem', padding: '6px 10px', borderColor: 'var(--primary)', color: 'var(--primary)' }}
+                              >
+                                <CheckCircle2 size={14} /> Registrar Aprovação
                               </button>
                             )}
                           </div>
@@ -1487,11 +1670,44 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                 <form onSubmit={handleSalvarVersaoOrcamento} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   {/* Tabela de Itens */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="input-label">Itens de Peças e Mão de Obra</span>
-                      <button type="button" onClick={handleAddItem} className="btn btn-secondary" style={{ fontSize: '0.74rem', padding: '4px 8px' }}>
-                        <Plus size={13} /> Adicionar Item
-                      </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <span className="input-label" style={{ marginBottom: 0 }}>Itens de Peças e Mão de Obra / Serviços</span>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        {catalogoServicos.length > 0 && (
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              const srv = catalogoServicos.find((s) => s.id === e.target.value);
+                              if (srv) {
+                                setItensNovoOrcamento((prev) => [
+                                  ...prev,
+                                  {
+                                    tipo: 'SERVICO',
+                                    descricao: srv.nome,
+                                    quantidade: 1,
+                                    unidadeMedida: 'UN',
+                                    valorUnitario: Number(srv.valorSugerido) || 0,
+                                    valorDesconto: 0,
+                                  },
+                                ]);
+                              }
+                              e.target.value = '';
+                            }}
+                            className="input-field"
+                            style={{ width: 'auto', maxWidth: '280px', padding: '5px 10px', fontSize: '0.76rem' }}
+                          >
+                            <option value="">+ Inserir do Catálogo de Serviços...</option>
+                            {catalogoServicos.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                [{s.codigo}] {s.nome} — R$ {Number(s.valorSugerido).toFixed(2)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button type="button" onClick={handleAddItem} className="btn btn-secondary" style={{ fontSize: '0.74rem', padding: '5px 10px' }}>
+                          <Plus size={13} /> Adicionar Item Manual
+                        </button>
+                      </div>
                     </div>
 
                     {itensNovoOrcamento.map((it, idx) => (
@@ -1979,13 +2195,16 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     </div>
 
                     <div>
-                      <label className="input-label">Km após teste de rodagem</label>
+                      <label className="input-label">
+                        {isObjetoBancada ? 'Referência / Controle (Opcional)' : 'Km após teste de rodagem'}
+                      </label>
                       <input
                         type="number"
                         min="0"
                         value={inspKmTeste}
                         onChange={(e) => setInspKmTeste(Number(e.target.value))}
                         className="input-field"
+                        disabled={isObjetoBancada}
                       />
                     </div>
                   </div>
@@ -2258,7 +2477,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <KeyRound size={18} color="var(--primary)" />
-                  <h4 style={{ fontSize: '1rem', fontWeight: 700 }}>Liberação e Entrega Técnica do Veículo (HU-022)</h4>
+                  <h4 style={{ fontSize: '1rem', fontWeight: 700 }}>
+                    Liberação e Entrega do {isObjetoBancada ? 'Objeto / Serviço' : 'Veículo'} (HU-022)
+                  </h4>
                 </div>
                 {entrega && <span className="badge badge-green">ENTREGUE</span>}
               </div>
@@ -2311,7 +2532,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isObjetoBancada ? '1fr' : '1fr 1fr', gap: '12px' }}>
                     <div>
                       <label className="input-label">Condição Técnica de Devolução *</label>
                       <select
@@ -2319,23 +2540,25 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                         onChange={(e) => setEntCondicao(e.target.value)}
                         className="input-field"
                       >
-                        <option value="APROVADO_TOTAL">Aprovado Total (Todos reparos concluídos)</option>
+                        <option value="APROVADO_TOTAL">Aprovado Total (Todos os serviços concluídos)</option>
                         <option value="APROVADO_COM_RESSALVA">Aprovado com Ressalva Informada</option>
                         <option value="SEM_REPARO_RETIRADA_SOLICITADA">Sem Reparo (Retirada Solicitada pelo Cliente)</option>
                       </select>
                     </div>
 
-                    <div>
-                      <label className="input-label">Odômetro de Saída (Km) *</label>
-                      <input
-                        type="number"
-                        min="0"
-                        required
-                        value={entKmSaida}
-                        onChange={(e) => setEntKmSaida(Number(e.target.value))}
-                        className="input-field"
-                      />
-                    </div>
+                    {!isObjetoBancada && (
+                      <div>
+                        <label className="input-label">Odômetro de Saída (Km) *</label>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={entKmSaida}
+                          onChange={(e) => setEntKmSaida(Number(e.target.value))}
+                          className="input-field"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {cobranca && cobranca.saldoDevedor > 0 && (

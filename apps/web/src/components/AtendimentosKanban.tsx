@@ -66,18 +66,19 @@ const COLUNAS: ColunaDef[] = [
   {
     id: 'RECEPCAO',
     titulo: 'Recepção / Entrada',
-    subtitulo: 'Check-in e vistoria inicial',
+    subtitulo: 'Check-in, vistoria e fotos',
     icon: <ClipboardList size={18} color="#0ea5e9" />,
     cor: '#0ea5e9',
     corBorda: 'rgba(14, 165, 233, 0.4)',
     corBg: 'rgba(14, 165, 233, 0.05)',
     statusList: ['CONFIRMADO', 'RASCUNHO'],
     targetStatus: 'CONFIRMADO',
+    subAbaRequerida: 'FOTOS',
   },
   {
     id: 'DIAGNOSTICO',
     titulo: 'Diagnóstico Técnico',
-    subtitulo: 'Investigação e laudo do técnico',
+    subtitulo: 'Laudo técnico e novas fotos',
     icon: <Stethoscope size={18} color="#8b5cf6" />,
     cor: '#8b5cf6',
     corBorda: 'rgba(139, 92, 246, 0.4)',
@@ -89,7 +90,7 @@ const COLUNAS: ColunaDef[] = [
   {
     id: 'ORCAMENTO',
     titulo: 'Orçamento & Aprovação',
-    subtitulo: 'Proposta e decisão comercial',
+    subtitulo: 'Proposta, WhatsApp e decisão',
     icon: <FileSpreadsheet size={18} color="#f59e0b" />,
     cor: '#f59e0b',
     corBorda: 'rgba(245, 158, 11, 0.4)',
@@ -100,8 +101,8 @@ const COLUNAS: ColunaDef[] = [
   },
   {
     id: 'EXECUCAO',
-    titulo: 'Execução Mecânica',
-    subtitulo: 'Serviços no box e peças',
+    titulo: 'Execução / Serviços',
+    subtitulo: 'Mecânica, solda, bancada e peças',
     icon: <Wrench size={18} color="#3b82f6" />,
     cor: '#3b82f6',
     corBorda: 'rgba(59, 130, 246, 0.4)',
@@ -113,7 +114,7 @@ const COLUNAS: ColunaDef[] = [
   {
     id: 'INSPECAO',
     titulo: 'Inspeção de Qualidade',
-    subtitulo: 'Teste e checklist de saída',
+    subtitulo: 'Teste final e conferência',
     icon: <ShieldCheck size={18} color="#ec4899" />,
     cor: '#ec4899',
     corBorda: 'rgba(236, 72, 153, 0.4)',
@@ -123,15 +124,27 @@ const COLUNAS: ColunaDef[] = [
     subAbaRequerida: 'INSPECAO',
   },
   {
-    id: 'ENTREGA',
-    titulo: 'Pronto / Entregue',
-    subtitulo: 'Quitação e devolução',
+    id: 'PRONTO',
+    titulo: 'Pronto p/ Retirada',
+    subtitulo: 'Cobrança e aguardando cliente',
     icon: <CheckCircle2 size={18} color="#10b981" />,
     cor: '#10b981',
     corBorda: 'rgba(16, 185, 129, 0.4)',
     corBg: 'rgba(16, 185, 129, 0.05)',
-    statusList: ['PRONTO_PARA_ENTREGA', 'ENTREGUE'],
+    statusList: ['PRONTO_PARA_ENTREGA'],
     targetStatus: 'PRONTO_PARA_ENTREGA',
+    subAbaRequerida: 'FINANCEIRO_ENTREGA',
+  },
+  {
+    id: 'ENTREGUE',
+    titulo: 'Entregue / Concluído',
+    subtitulo: 'Retirado pelo cliente',
+    icon: <CheckCircle2 size={18} color="#14b8a6" />,
+    cor: '#14b8a6',
+    corBorda: 'rgba(20, 184, 166, 0.45)',
+    corBg: 'rgba(20, 184, 166, 0.07)',
+    statusList: ['ENTREGUE'],
+    targetStatus: 'ENTREGUE',
     subAbaRequerida: 'FINANCEIRO_ENTREGA',
   },
 ];
@@ -243,9 +256,9 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
 
     // Avanço de etapa no Kanban: atualiza o status imediatamente e oferece abrir os detalhes quando aplicável
     await onAvancarStatus(draggedAtend.id, col.targetStatus);
-    if (col.subAbaRequerida && (col.id === 'ORCAMENTO' || col.id === 'INSPECAO' || col.id === 'ENTREGA')) {
+    if (col.subAbaRequerida && (col.id === 'ORCAMENTO' || col.id === 'INSPECAO' || col.id === 'PRONTO' || col.id === 'ENTREGUE')) {
       setMensagemRegra(
-        `Atendimento ${draggedAtend.codigoFormatado} movido para "${col.titulo}". Clique em "Detalhes" no card para preencher dados ou cobrar.`
+        `Atendimento ${draggedAtend.codigoFormatado} movido para "${col.titulo}". Clique em "Detalhes" no card para preencher dados, enviar no WhatsApp ou registrar cobrança/entrega.`
       );
     }
     setDraggedAtend(null);
@@ -310,7 +323,7 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
             Navegação Horizontal Rápida (Topo & Rodapé Sincronizados)
           </span>
           <span style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
-            Rola horizontalmente todas as 6 etapas da esteira
+            Rola horizontalmente todas as 7 etapas da esteira
           </span>
         </div>
         <div
@@ -334,8 +347,8 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
         className="kanban-board-container"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(6, minmax(310px, 1fr))',
-          gap: '16px',
+          gridTemplateColumns: 'repeat(7, minmax(300px, 1fr))',
+          gap: '14px',
           overflowX: 'auto',
           paddingBottom: '16px',
           alignItems: 'start',
@@ -451,7 +464,7 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                       gap: '8px',
                     }}
                   >
-                    <span>Nenhum veículo nesta etapa</span>
+                    <span>Nenhum atendimento nesta etapa</span>
                     {col.id === 'RECEPCAO' && (
                       <button
                         onClick={onNovoAtendimento}
@@ -505,48 +518,57 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                             {atend.codigoFormatado}
                           </span>
 
-                          {/* Placa Mercosul Estilizada */}
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              flexDirection: 'column',
-                              background: '#ffffff',
-                              border: '1.5px solid #1e3a8a',
-                              borderRadius: '4px',
-                              overflow: 'hidden',
-                              boxShadow: '0 2px 4px rgba(0,0,0,0.3)',
-                            }}
-                          >
+                          {/* Placa Mercosul ou Identificador de Objeto/Bancada */}
+                          {atend.veiculo.placa.startsWith('SRV') ? (
+                            <span
+                              className="badge badge-amber"
+                              style={{ fontSize: '0.68rem', padding: '3px 8px', fontWeight: 700 }}
+                            >
+                              🛠️ {atend.veiculo.placa}
+                            </span>
+                          ) : (
                             <div
                               style={{
-                                background: '#1e3a8a',
-                                color: '#ffffff',
-                                fontSize: '0.45rem',
-                                fontWeight: 900,
-                                textAlign: 'center',
-                                padding: '1px 4px',
-                                letterSpacing: '0.5px',
+                                display: 'inline-flex',
+                                flexDirection: 'column',
+                                background: '#ffffff',
+                                border: '1.5px solid #1e3a8a',
+                                borderRadius: '4px',
+                                overflow: 'hidden',
+                                boxShadow: '0 2px 4px rgba(0,0,0,0.3)',
                               }}
                             >
-                              BRASIL
+                              <div
+                                style={{
+                                  background: '#1e3a8a',
+                                  color: '#ffffff',
+                                  fontSize: '0.45rem',
+                                  fontWeight: 900,
+                                  textAlign: 'center',
+                                  padding: '1px 4px',
+                                  letterSpacing: '0.5px',
+                                }}
+                              >
+                                BRASIL
+                              </div>
+                              <div
+                                style={{
+                                  color: '#111827',
+                                  fontFamily: 'monospace',
+                                  fontWeight: 900,
+                                  fontSize: '0.74rem',
+                                  padding: '0px 5px',
+                                  letterSpacing: '1px',
+                                  textAlign: 'center',
+                                }}
+                              >
+                                {atend.veiculo.placa}
+                              </div>
                             </div>
-                            <div
-                              style={{
-                                color: '#111827',
-                                fontFamily: 'monospace',
-                                fontWeight: 900,
-                                fontSize: '0.74rem',
-                                padding: '0px 5px',
-                                letterSpacing: '1px',
-                                textAlign: 'center',
-                              }}
-                            >
-                              {atend.veiculo.placa}
-                            </div>
-                          </div>
+                          )}
                         </div>
 
-                        {/* Veículo & Cliente */}
+                        {/* Veículo / Objeto & Cliente */}
                         <div>
                           <div
                             style={{
@@ -558,8 +580,14 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                               color: 'var(--text-main)',
                             }}
                           >
-                            <Car size={15} color="var(--primary)" />
-                            {atend.veiculo.marca} {atend.veiculo.modelo}
+                            {atend.veiculo.placa.startsWith('SRV') ? (
+                              <Wrench size={15} color="#f59e0b" />
+                            ) : (
+                              <Car size={15} color="var(--primary)" />
+                            )}
+                            {atend.veiculo.placa.startsWith('SRV')
+                              ? atend.veiculo.modelo
+                              : `${atend.veiculo.marca} ${atend.veiculo.modelo}`}
                           </div>
                           <div
                             style={{
@@ -737,11 +765,19 @@ export const AtendimentosKanban: React.FC<AtendimentosKanbanProps> = ({
                                 className="btn btn-primary"
                                 title={`Avançar para: ${colProxima.titulo}`}
                                 style={{
-                                  padding: '4px 7px',
+                                  padding: col.id === 'PRONTO' ? '4px 9px' : '4px 7px',
                                   fontSize: '0.7rem',
+                                  background: col.id === 'PRONTO' ? '#10b981' : undefined,
+                                  borderColor: col.id === 'PRONTO' ? '#10b981' : undefined,
                                 }}
                               >
-                                <ArrowRight size={12} />
+                                {col.id === 'PRONTO' ? (
+                                  <>
+                                    <CheckCircle2 size={12} /> Entregue
+                                  </>
+                                ) : (
+                                  <ArrowRight size={12} />
+                                )}
                               </button>
                             )}
                           </div>

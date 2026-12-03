@@ -116,7 +116,7 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
       icon: <FileSpreadsheet size={18} color="#f59e0b" />,
     },
     {
-      label: 'Execução (OS)',
+      label: 'Execução / Serviços',
       count: countExecucao,
       cor: '#3b82f6',
       icon: <Wrench size={18} color="#3b82f6" />,
@@ -128,7 +128,7 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
       icon: <ShieldCheck size={18} color="#ec4899" />,
     },
     {
-      label: 'Pronto p/ Entrega',
+      label: 'Pronto p/ Retirada',
       count: countProntos,
       cor: '#10b981',
       icon: <CheckCircle2 size={18} color="#10b981" />,
@@ -136,7 +136,195 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
   ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {/* Barra de Acesso Rápido aos Cadastros & Configurações (logo abaixo do cabeçalho) */}
+      <div className="glass-panel" style={{ padding: '14px 18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
+          <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-main)' }}>
+            Acesso Rápido aos Cadastros & Configurações
+          </span>
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+            Atalhos diretos para serviços, clientes/veículos, estoque e gestão da oficina
+          </span>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: '10px',
+          }}
+        >
+          {/* Cadastro de Serviços */}
+          <button
+            type="button"
+            onClick={() => onNavegarAba('CATALOGO_SERVICOS')}
+            style={{
+              textAlign: 'left',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '12px 14px',
+              cursor: 'pointer',
+              color: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              transition: 'all 0.15s',
+            }}
+          >
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '9px',
+                background: 'rgba(245, 158, 11, 0.15)',
+                color: 'var(--accent-amber)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <BookOpen size={19} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Cadastro de Serviços</div>
+              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                {totalServicos} serviços cadastrados
+              </div>
+            </div>
+          </button>
+
+          {/* Cadastro de Clientes + Veículos */}
+          <button
+            type="button"
+            onClick={() => onNavegarAba('CLIENTES_VEICULOS')}
+            style={{
+              textAlign: 'left',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '12px 14px',
+              cursor: 'pointer',
+              color: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              transition: 'all 0.15s',
+            }}
+          >
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '9px',
+                background: 'rgba(14, 165, 233, 0.15)',
+                color: 'var(--primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Users size={19} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Clientes & Veículos</div>
+              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                {totalClientes} cliente(s) e frota cadastrados
+              </div>
+            </div>
+          </button>
+
+          {/* Estoque (Somente se o pacote incluir Estoque: Intermediário ou Avançado) */}
+          {planoAtivo !== 'BASICO' && (
+            <button
+              type="button"
+              onClick={() => onNavegarAba('ESTOQUE')}
+              style={{
+                textAlign: 'left',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '12px 14px',
+                cursor: 'pointer',
+                color: 'inherit',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                transition: 'all 0.15s',
+              }}
+            >
+              <div
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '9px',
+                  background: 'rgba(16, 185, 129, 0.15)',
+                  color: 'var(--accent-green)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Package size={19} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Estoque & Peças</div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                  {totalProdutos} item(ns) no almoxarifado
+                </div>
+              </div>
+            </button>
+          )}
+
+          {/* Dados da Oficina & Usuários/Permissões (mediante perfil de acesso) */}
+          {podeGerenciarOficina && (
+            <button
+              type="button"
+              onClick={() => onNavegarAba('MINHA_OFICINA')}
+              style={{
+                textAlign: 'left',
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '12px 14px',
+                cursor: 'pointer',
+                color: 'inherit',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                transition: 'all 0.15s',
+              }}
+            >
+              <div
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '9px',
+                  background: 'rgba(139, 92, 246, 0.15)',
+                  color: 'var(--accent-purple)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Building2 size={19} />
+              </div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Minha Oficina & Equipe</div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                  Dados, Logo, Usuários e Permissões
+                </div>
+              </div>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Cabeçalho de Boas-Vindas & Ação Rápida */}
       <div
         className="glass-panel"
@@ -417,192 +605,6 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
               <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>{et.label}</div>
             </div>
           ))}
-        </div>
-      </div>
-
-      {/* Acesso Rápido aos Cadastros & Gestão da Oficina */}
-      <div className="glass-panel" style={{ padding: '20px 22px' }}>
-        <div style={{ marginBottom: '14px' }}>
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>Acesso Rápido aos Cadastros & Configurações</h3>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            Encontre rapidamente o catálogo de serviços, clientes/veículos, estoque e gestão da sua oficina.
-          </p>
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-            gap: '14px',
-          }}
-        >
-          {/* Cadastro de Serviços */}
-          <button
-            type="button"
-            onClick={() => onNavegarAba('CATALOGO_SERVICOS')}
-            style={{
-              textAlign: 'left',
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: '16px',
-              cursor: 'pointer',
-              color: 'inherit',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '14px',
-              transition: 'all 0.15s',
-            }}
-          >
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '10px',
-                background: 'rgba(245, 158, 11, 0.15)',
-                color: 'var(--accent-amber)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <BookOpen size={22} />
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Cadastro de Serviços</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                {totalServicos} serviços (Solda, Bancada, Mecânica)
-              </div>
-            </div>
-          </button>
-
-          {/* Cadastro de Clientes + Veículos */}
-          <button
-            type="button"
-            onClick={() => onNavegarAba('CLIENTES_VEICULOS')}
-            style={{
-              textAlign: 'left',
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-md)',
-              padding: '16px',
-              cursor: 'pointer',
-              color: 'inherit',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '14px',
-              transition: 'all 0.15s',
-            }}
-          >
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '10px',
-                background: 'rgba(14, 165, 233, 0.15)',
-                color: 'var(--primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Users size={22} />
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Clientes & Veículos</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                {totalClientes} cliente(s) e frota cadastrados
-              </div>
-            </div>
-          </button>
-
-          {/* Estoque (Somente se o pacote incluir Estoque: Intermediário ou Avançado) */}
-          {planoAtivo !== 'BASICO' && (
-            <button
-              type="button"
-              onClick={() => onNavegarAba('ESTOQUE')}
-              style={{
-                textAlign: 'left',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                padding: '16px',
-                cursor: 'pointer',
-                color: 'inherit',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                transition: 'all 0.15s',
-              }}
-            >
-              <div
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '10px',
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: 'var(--accent-green)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Package size={22} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Estoque & Peças</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {totalProdutos} item(ns) no almoxarifado
-                </div>
-              </div>
-            </button>
-          )}
-
-          {/* Dados da Oficina & Usuários/Permissões (mediante perfil de acesso) */}
-          {podeGerenciarOficina && (
-            <button
-              type="button"
-              onClick={() => onNavegarAba('MINHA_OFICINA')}
-              style={{
-                textAlign: 'left',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                padding: '16px',
-                cursor: 'pointer',
-                color: 'inherit',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                transition: 'all 0.15s',
-              }}
-            >
-              <div
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '10px',
-                  background: 'rgba(139, 92, 246, 0.15)',
-                  color: 'var(--accent-purple)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Building2 size={22} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>Minha Oficina & Equipe</div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Dados, Logo, Usuários e Permissões
-                </div>
-              </div>
-            </button>
-          )}
         </div>
       </div>
 

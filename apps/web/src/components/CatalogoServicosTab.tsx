@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Wrench, Plus, Search, Trash2, Clock, CheckCircle2, X } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Wrench, Plus, Search, Trash2, Clock, CheckCircle2, X, Pencil, AlertCircle } from 'lucide-react';
 import { ServicoCatalogo } from '../types';
 import { apiRequest } from '../api';
 import {
@@ -8,20 +8,33 @@ import {
   salvarCatalogoServicos,
 } from './CatalogoServicosModal';
 
+function gerarProximoCodigoServico(lista: ServicoCatalogo[]): string {
+  const maxNum = lista.reduce((max, item) => {
+    const match = item.codigo.match(/(\d+)$/);
+    const n = match ? Number(match[1]) : 0;
+    return n > max ? n : max;
+  }, lista.length);
+  return `SRV-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
 export const CatalogoServicosTab: React.FC = () => {
   const [servicos, setServicos] = useState<ServicoCatalogo[]>(() => obterCatalogoServicos());
   const [busca, setBusca] = useState('');
   const [filtroCat, setFiltroCat] = useState<string>('TODAS');
-  const [criandoNovo, setCriandoNovo] = useState(false);
+  const [mostrarForm, setMostrarForm] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
-  // Form Novo Serviço
-  const [novoNome, setNovoNome] = useState('');
-  const [novaCat, setNovaCat] = useState<ServicoCatalogo['categoria']>('SOLDA_SERRALHERIA');
-  const [novoValor, setNovoValor] = useState<number>(50);
-  const [novoTempo, setNovoTempo] = useState<number>(30);
-  const [novaDesc, setNovaDesc] = useState('');
+  // Form Novo / Editar Serviço
+  const [formCodigo, setFormCodigo] = useState('');
+  const [formNome, setFormNome] = useState('');
+  const [formCat, setFormCat] = useState<ServicoCatalogo['categoria']>('SOLDA_SERRALHERIA');
+  const [formValor, setFormValor] = useState<number>(50);
+  const [formTempo, setFormTempo] = useState<number>(30);
+  const [formDesc, setFormDesc] = useState('');
 
   const carregarCatalogo = async () => {
     setLoading(true);
@@ -37,39 +50,109 @@ export const CatalogoServicosTab: React.FC = () => {
     carregarCatalogo();
   }, []);
 
-  const handleCriarServico = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!novoNome.trim()) return;
+  const limparFormulario = () => {
+    setEditandoId(null);
+    setFormCodigo('');
+    setFormNome('');
+    setFormCat('SOLDA_SERRALHERIA');
+    setFormValor(50);
+    setFormTempo(30);
+    setFormDesc('');
+  };
 
-    const proximoNum = servicos.length + 1;
-    const codigoGerado = `SRV-${String(proximoNum).padStart(3, '0')}`;
+  const abrirFormularioNovo = () => {
+    if (mostrarForm && !editandoId) {
+      setMostrarForm(false);
+      limparFormulario();
+      return;
+    }
+    limparFormulario();
+    setFormCodigo(gerarProximoCodigoServico(servicos));
+    setMostrarForm(true);
+  };
+
+  const abrirEdicaoServico = (srv: ServicoCatalogo) => {
+    setEditandoId(srv.id);
+    setFormCodigo(srv.codigo);
+    setFormNome(srv.nome);
+    setFormCat(srv.categoria);
+    setFormValor(Number(srv.valorSugerido) || 0);
+    setFormTempo(Number(srv.tempoEstimadoMinutos) || 30);
+    setFormDesc(srv.descricaoPadrao || '');
+    setMostrarForm(true);
+    setFeedback(null);
+    setTimeout(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
+
+  const handleSalvarServico = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formNome.trim()) return;
+
+    setSalvando(true);
+    setFeedback(null);
+
+    if (editandoId) {
+      const res = await apiRequest<ServicoCatalogo>(`/os/catalogo-servicos/${editandoId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          codigo: formCodigo.trim() || undefined,
+          nome: formNome.trim(),
+          categoria: formCat,
+          valorSugerido: Number(formValor) || 0,
+          tempoEstimadoMinutos: Number(formTempo) || 30,
+          descricaoPadrao: formDesc.trim(),
+        }),
+      });
+
+      setSalvando(false);
+      if (res.sucesso && res.dados) {
+        const atualizados = servicos.map((s) => (s.id === editandoId ? res.dados! : s));
+        setServicos(atualizados);
+        salvarCatalogoServicos(atualizados);
+        setFeedback({ tipo: 'sucesso', texto: `Serviço "${res.dados.nome}" atualizado com sucesso!` });
+        setMostrarForm(false);
+        limparFormulario();
+      } else {
+        setFeedback({ tipo: 'erro', texto: res.mensagem || 'Não foi possível atualizar o serviço.' });
+      }
+      return;
+    }
+
+    const codigoGerado = formCodigo.trim() || gerarProximoCodigoServico(servicos);
 
     const res = await apiRequest<ServicoCatalogo>('/os/catalogo-servicos', {
       method: 'POST',
       body: JSON.stringify({
         codigo: codigoGerado,
-        nome: novoNome.trim(),
-        categoria: novaCat,
-        valorSugerido: Number(novoValor) || 0,
-        tempoEstimadoMinutos: Number(novoTempo) || 30,
-        descricaoPadrao: novaDesc.trim() || undefined,
+        nome: formNome.trim(),
+        categoria: formCat,
+        valorSugerido: Number(formValor) || 0,
+        tempoEstimadoMinutos: Number(formTempo) || 30,
+        descricaoPadrao: formDesc.trim() || undefined,
       }),
     });
 
+    setSalvando(false);
     if (res.sucesso && res.dados) {
       const atualizados = [res.dados, ...servicos.filter((s) => s.id !== res.dados!.id)];
       setServicos(atualizados);
       salvarCatalogoServicos(atualizados);
-      setFeedback(`Serviço "${res.dados.nome}" cadastrado com sucesso!`);
+      setFeedback({ tipo: 'sucesso', texto: `Serviço "${res.dados.nome}" cadastrado com sucesso!` });
+      setMostrarForm(false);
+      limparFormulario();
+    } else {
+      setFeedback({ tipo: 'erro', texto: res.mensagem || 'Não foi possível cadastrar o serviço.' });
     }
-
-    setNovoNome('');
-    setNovaDesc('');
-    setCriandoNovo(false);
   };
 
   const handleExcluir = async (id: string) => {
     if (!window.confirm('Remover este serviço do catálogo da oficina?')) return;
+    if (editandoId === id) {
+      setMostrarForm(false);
+      limparFormulario();
+    }
     const atualizados = servicos.filter((s) => s.id !== id);
     setServicos(atualizados);
     salvarCatalogoServicos(atualizados);
@@ -112,10 +195,10 @@ export const CatalogoServicosTab: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setCriandoNovo(!criandoNovo)}
+          onClick={abrirFormularioNovo}
           className="btn btn-primary"
         >
-          <Plus size={16} /> {criandoNovo ? 'Fechar Formulário' : '+ Cadastrar Novo Serviço'}
+          <Plus size={16} /> {mostrarForm && !editandoId ? 'Fechar Formulário' : '+ Cadastrar Novo Serviço'}
         </button>
       </div>
 
@@ -124,9 +207,9 @@ export const CatalogoServicosTab: React.FC = () => {
           style={{
             padding: '12px 16px',
             borderRadius: 'var(--radius-sm)',
-            background: 'rgba(16, 185, 129, 0.14)',
-            border: '1px solid #10b981',
-            color: '#10b981',
+            background: feedback.tipo === 'sucesso' ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)',
+            border: `1px solid ${feedback.tipo === 'sucesso' ? '#10b981' : '#ef4444'}`,
+            color: feedback.tipo === 'sucesso' ? '#10b981' : '#f87171',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -134,7 +217,7 @@ export const CatalogoServicosTab: React.FC = () => {
           }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <CheckCircle2 size={16} /> {feedback}
+            {feedback.tipo === 'sucesso' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />} {feedback.texto}
           </span>
           <button
             type="button"
@@ -146,31 +229,61 @@ export const CatalogoServicosTab: React.FC = () => {
         </div>
       )}
 
-      {/* Formulário de Novo Serviço */}
-      {criandoNovo && (
+      {/* Formulário de Novo / Editar Serviço */}
+      {mostrarForm && (
         <form
-          onSubmit={handleCriarServico}
+          ref={formRef}
+          onSubmit={handleSalvarServico}
           className="glass-panel"
           style={{
             padding: '22px',
-            border: '1.5px solid var(--primary)',
+            border: `1.5px solid ${editandoId ? 'var(--accent-amber)' : 'var(--primary)'}`,
             display: 'flex',
             flexDirection: 'column',
             gap: '12px',
           }}
         >
-          <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--primary)' }}>
-            + Novo Serviço Padronizado
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 800, color: editandoId ? 'var(--accent-amber)' : 'var(--primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {editandoId ? (
+                <>
+                  <Pencil size={16} /> Editando Serviço ({formCodigo})
+                </>
+              ) : (
+                '+ Novo Serviço Padronizado'
+              )}
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setMostrarForm(false);
+                limparFormulario();
+              }}
+              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+            >
+              <X size={18} />
+            </button>
+          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
             <div>
+              <label className="input-label">Código</label>
+              <input
+                type="text"
+                value={formCodigo}
+                onChange={(e) => setFormCodigo(e.target.value.toUpperCase())}
+                placeholder="Ex: SRV-013"
+                className="input-field"
+              />
+            </div>
+
+            <div style={{ gridColumn: 'span 2' }}>
               <label className="input-label">Nome do Serviço *</label>
               <input
                 type="text"
                 required
-                value={novoNome}
-                onChange={(e) => setNovoNome(e.target.value)}
+                value={formNome}
+                onChange={(e) => setFormNome(e.target.value)}
                 placeholder="Ex: Solda em Rastelo / Foice / Troca de Óleo"
                 className="input-field"
               />
@@ -179,8 +292,8 @@ export const CatalogoServicosTab: React.FC = () => {
             <div>
               <label className="input-label">Categoria</label>
               <select
-                value={novaCat}
-                onChange={(e) => setNovaCat(e.target.value as any)}
+                value={formCat}
+                onChange={(e) => setFormCat(e.target.value as any)}
                 className="input-field"
               >
                 <option value="SOLDA_SERRALHERIA">🔥 Solda & Serralheria</option>
@@ -198,8 +311,8 @@ export const CatalogoServicosTab: React.FC = () => {
                 type="number"
                 step="0.01"
                 min="0"
-                value={novoValor}
-                onChange={(e) => setNovoValor(Number(e.target.value))}
+                value={formValor}
+                onChange={(e) => setFormValor(Number(e.target.value))}
                 className="input-field"
               />
             </div>
@@ -209,8 +322,8 @@ export const CatalogoServicosTab: React.FC = () => {
               <input
                 type="number"
                 min="5"
-                value={novoTempo}
-                onChange={(e) => setNovoTempo(Number(e.target.value))}
+                value={formTempo}
+                onChange={(e) => setFormTempo(Number(e.target.value))}
                 className="input-field"
               />
             </div>
@@ -220,19 +333,26 @@ export const CatalogoServicosTab: React.FC = () => {
             <label className="input-label">Descrição Técnica Padrão (Opcional)</label>
             <input
               type="text"
-              value={novaDesc}
-              onChange={(e) => setNovaDesc(e.target.value)}
+              value={formDesc}
+              onChange={(e) => setFormDesc(e.target.value)}
               placeholder="Ex: Preparação, ponteamento, solda reforçada e acabamento com esmerilhadeira."
               className="input-field"
             />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button type="button" onClick={() => setCriandoNovo(false)} className="btn btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                setMostrarForm(false);
+                limparFormulario();
+              }}
+              className="btn btn-secondary"
+            >
               Cancelar
             </button>
-            <button type="submit" className="btn btn-primary">
-              Salvar Serviço no Catálogo
+            <button type="submit" disabled={salvando} className="btn btn-primary">
+              {salvando ? 'Salvando...' : editandoId ? 'Atualizar Serviço' : 'Salvar Serviço no Catálogo'}
             </button>
           </div>
         </form>
@@ -271,6 +391,7 @@ export const CatalogoServicosTab: React.FC = () => {
             { key: 'MECANICA_GERAL', label: '🚗 Mecânica Geral' },
             { key: 'FREIOS_SUSPENSAO', label: '🛞 Freios & Suspensão' },
             { key: 'ELETRICA_DIAGNOSTICO', label: '⚡ Elétrica & Scanner' },
+            { key: 'OUTROS', label: '📋 Outros' },
           ].map((cat) => (
             <button
               key={cat.key}
@@ -300,6 +421,7 @@ export const CatalogoServicosTab: React.FC = () => {
         >
           {servicosFiltrados.map((srv) => {
             const catMeta = CATEGORIAS_SERVICO_LABEL[srv.categoria] || CATEGORIAS_SERVICO_LABEL.OUTROS;
+            const emEdicao = editandoId === srv.id;
             return (
               <div
                 key={srv.id}
@@ -310,6 +432,7 @@ export const CatalogoServicosTab: React.FC = () => {
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   gap: '12px',
+                  border: emEdicao ? '1.5px solid var(--accent-amber)' : undefined,
                 }}
               >
                 <div>
@@ -336,6 +459,7 @@ export const CatalogoServicosTab: React.FC = () => {
                     alignItems: 'center',
                     borderTop: '1px solid var(--border-subtle)',
                     paddingTop: '10px',
+                    gap: '8px',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -349,15 +473,26 @@ export const CatalogoServicosTab: React.FC = () => {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleExcluir(srv.id)}
-                    className="btn btn-secondary"
-                    style={{ padding: '5px 8px', color: '#ef4444' }}
-                    title="Remover serviço"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicaoServico(srv)}
+                      className="btn btn-secondary"
+                      style={{ padding: '5px 10px', fontSize: '0.76rem' }}
+                      title="Editar serviço"
+                    >
+                      <Pencil size={13} /> Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExcluir(srv.id)}
+                      className="btn btn-secondary"
+                      style={{ padding: '5px 8px', color: '#ef4444' }}
+                      title="Remover serviço"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

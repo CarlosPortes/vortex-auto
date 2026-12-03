@@ -1364,6 +1364,89 @@ export async function osRoutes(app: FastifyInstance) {
   });
 
   /**
+   * PUT /api/os/catalogo-servicos/:servicoId
+   * Atualiza um serviço padronizado existente no catálogo da oficina no PostgreSQL.
+   */
+  app.put('/catalogo-servicos/:servicoId', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { servicoId } = request.params as { servicoId: string };
+    const body = request.body as {
+      codigo?: string;
+      nome?: string;
+      categoria?: string;
+      valorSugerido?: number;
+      tempoEstimadoMinutos?: number;
+      descricaoPadrao?: string | null;
+    };
+
+    const existente = await prisma.servicoCatalogo.findFirst({
+      where: { id: servicoId, empresaId: tenant.empresaId },
+    });
+
+    if (!existente) {
+      return reply.status(404).send({ sucesso: false, mensagem: 'Serviço não encontrado no catálogo.' });
+    }
+
+    if (body.nome !== undefined && !body.nome.trim()) {
+      return reply.status(400).send({ sucesso: false, mensagem: 'Informe o nome do serviço.' });
+    }
+
+    const novoCodigo =
+      body.codigo && body.codigo.trim()
+        ? body.codigo.trim().toUpperCase()
+        : existente.codigo;
+
+    if (novoCodigo !== existente.codigo) {
+      const duplicado = await prisma.servicoCatalogo.findFirst({
+        where: {
+          empresaId: tenant.empresaId,
+          codigo: novoCodigo,
+          id: { not: servicoId },
+        },
+      });
+      if (duplicado) {
+        return reply.status(400).send({
+          sucesso: false,
+          mensagem: `Já existe outro serviço cadastrado com o código ${novoCodigo}.`,
+        });
+      }
+    }
+
+    const atualizado = await prisma.servicoCatalogo.update({
+      where: { id: servicoId },
+      data: {
+        codigo: novoCodigo,
+        nome: body.nome !== undefined ? body.nome.trim() : existente.nome,
+        categoria: body.categoria || existente.categoria,
+        valorSugerido:
+          body.valorSugerido !== undefined ? Number(body.valorSugerido) || 0 : existente.valorSugerido,
+        tempoEstimadoMinutos:
+          body.tempoEstimadoMinutos !== undefined
+            ? Number(body.tempoEstimadoMinutos) || 30
+            : existente.tempoEstimadoMinutos,
+        descricaoPadrao:
+          body.descricaoPadrao !== undefined
+            ? body.descricaoPadrao?.trim() || null
+            : existente.descricaoPadrao,
+      },
+    });
+
+    return reply.send({
+      sucesso: true,
+      mensagem: `Serviço "${atualizado.nome}" atualizado com sucesso!`,
+      dados: {
+        id: atualizado.id,
+        codigo: atualizado.codigo,
+        nome: atualizado.nome,
+        categoria: atualizado.categoria,
+        valorSugerido: Number(atualizado.valorSugerido),
+        tempoEstimadoMinutos: atualizado.tempoEstimadoMinutos,
+        descricaoPadrao: atualizado.descricaoPadrao,
+      },
+    });
+  });
+
+  /**
    * DELETE /api/os/catalogo-servicos/:servicoId
    * Remove/desativa um serviço do catálogo da oficina.
    */
