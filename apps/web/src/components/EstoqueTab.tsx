@@ -22,8 +22,11 @@ import { Produto, MovimentoEstoque } from '../types';
 import { apiRequest } from '../api';
 import { TerminalWMSModal } from './TerminalWMSModal';
 import { ModalFichaTecnicaProduto } from './ModalFichaTecnicaProduto';
+import { useDemoPlan } from '../context/DemoPlanContext';
 
 export const EstoqueTab: React.FC = () => {
+  const { planoAtivo } = useDemoPlan();
+  const isSomenteCatalogo = planoAtivo === 'BASICO';
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [loading, setLoading] = useState(false);
   const [busca, setBusca] = useState('');
@@ -278,102 +281,152 @@ export const EstoqueTab: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Top Banner KPI */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-        <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(14, 165, 233, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--primary)',
-            }}
-          >
-            <Package size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Itens no Catálogo</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{totalProdutos} produtos</div>
-          </div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(16, 185, 129, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-green)',
-            }}
-          >
-            <TrendingUp size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Patrimônio em Estoque (Custo)</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
-              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorTotalEstoque)}
-            </div>
-          </div>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(239, 68, 68, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#f87171',
-            }}
-          >
-            <AlertTriangle size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Alerta de Estoque Mínimo</div>
+      {/* Top Banner KPI (Plano Básico exibe apenas Cadastro de Peças sem controle de saldo/estoque) */}
+      {isSomenteCatalogo ? (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '18px 22px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div
               style={{
-                fontSize: '1.2rem',
-                fontWeight: 700,
-                color: produtosAbaixoMinimo > 0 ? '#f87171' : 'inherit',
+                width: '44px',
+                height: '44px',
+                borderRadius: '10px',
+                background: 'rgba(14, 165, 233, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--primary)',
               }}
             >
-              {produtosAbaixoMinimo} {produtosAbaixoMinimo === 1 ? 'item crítico' : 'itens críticos'}
+              <Package size={22} />
+            </div>
+            <div>
+              <h2 style={{ fontSize: '1.22rem', fontWeight: 800 }}>
+                Cadastro de Peças da Oficina ({totalProdutos} {totalProdutos === 1 ? 'item' : 'itens'})
+              </h2>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Tabela de peças para consulta e inclusão rápida nos orçamentos (tecla <strong>F4</strong>). Controle de saldo, reposição e compras disponíveis a partir do Plano Intermediário.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => {
+              limparFormProduto();
+              setModalNovoProduto(true);
+            }}
+            className="btn btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Plus size={16} /> + Cadastrar Nova Peça
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+          <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: 'rgba(14, 165, 233, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--primary)',
+              }}
+            >
+              <Package size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Itens no Catálogo</div>
+              <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{totalProdutos} produtos</div>
+            </div>
+          </div>
+
+          <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: 'rgba(16, 185, 129, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--accent-green)',
+              }}
+            >
+              <TrendingUp size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Patrimônio em Estoque (Custo)</div>
+              <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
+                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valorTotalEstoque)}
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: 'rgba(239, 68, 68, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#f87171',
+              }}
+            >
+              <AlertTriangle size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Alerta de Estoque Mínimo</div>
+              <div
+                style={{
+                  fontSize: '1.2rem',
+                  fontWeight: 700,
+                  color: produtosAbaixoMinimo > 0 ? '#f87171' : 'inherit',
+                }}
+              >
+                {produtosAbaixoMinimo} {produtosAbaixoMinimo === 1 ? 'item crítico' : 'itens críticos'}
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--accent-amber)',
+              }}
+            >
+              <Boxes size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Peças Reservadas p/ OS</div>
+              <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{totalReservado} unidades</div>
             </div>
           </div>
         </div>
-
-        <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: 'rgba(245, 158, 11, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-amber)',
-            }}
-          >
-            <Boxes size={22} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Peças Reservadas p/ OS</div>
-            <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>{totalReservado} unidades</div>
-          </div>
-        </div>
-      </div>
+      )}
 
       {feedbackMsg && (
         <div
@@ -422,30 +475,34 @@ export const EstoqueTab: React.FC = () => {
           />
         </div>
 
-        <button
-          onClick={() => setApenasAbaixoMinimo(!apenasAbaixoMinimo)}
-          className={`btn ${apenasAbaixoMinimo ? 'btn-danger' : 'btn-secondary'}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-        >
-          <AlertTriangle size={15} />
-          {apenasAbaixoMinimo ? 'Exibindo Críticos' : 'Abaixo do Mínimo'}
-        </button>
+        {!isSomenteCatalogo && (
+          <>
+            <button
+              onClick={() => setApenasAbaixoMinimo(!apenasAbaixoMinimo)}
+              className={`btn ${apenasAbaixoMinimo ? 'btn-danger' : 'btn-secondary'}`}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <AlertTriangle size={15} />
+              {apenasAbaixoMinimo ? 'Exibindo Críticos' : 'Abaixo do Mínimo'}
+            </button>
 
-        {/* BOTÃO DESTAQUE DO TERMINAL WMS */}
-        <button
-          onClick={() => setModalWMS(true)}
-          className="btn btn-primary"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'linear-gradient(135deg, #0ea5e9, #6366f1)',
-            boxShadow: '0 4px 14px rgba(14, 165, 233, 0.4)',
-            fontWeight: 700,
-          }}
-        >
-          <Scan size={17} /> Terminal WMS & Bipagem
-        </button>
+            {/* BOTÃO DESTAQUE DO TERMINAL WMS */}
+            <button
+              onClick={() => setModalWMS(true)}
+              className="btn btn-primary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: 'linear-gradient(135deg, #0ea5e9, #6366f1)',
+                boxShadow: '0 4px 14px rgba(14, 165, 233, 0.4)',
+                fontWeight: 700,
+              }}
+            >
+              <Scan size={17} /> Terminal WMS & Bipagem
+            </button>
+          </>
+        )}
 
         <button
           onClick={() => {
@@ -455,7 +512,7 @@ export const EstoqueTab: React.FC = () => {
           className="btn btn-secondary"
           style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <Plus size={16} /> Novo Produto
+          <Plus size={16} /> {isSomenteCatalogo ? 'Nova Peça' : 'Novo Produto'}
         </button>
       </div>
 
@@ -469,13 +526,21 @@ export const EstoqueTab: React.FC = () => {
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>CÓDIGO / EAN</th>
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>DESCRIÇÃO & APLICAÇÃO</th>
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>MARCA / OEM</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>VALIDADE / LOTE</th>
+                {!isSomenteCatalogo && (
+                  <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>VALIDADE / LOTE</th>
+                )}
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>UN</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>CUSTO MÉDIO</th>
+                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>
+                  {isSomenteCatalogo ? 'PREÇO CUSTO' : 'CUSTO MÉDIO'}
+                </th>
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>PREÇO VENDA</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>FÍSICO</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>DISPONÍVEL</th>
-                <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>STATUS</th>
+                {!isSomenteCatalogo && (
+                  <>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>FÍSICO</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>DISPONÍVEL</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)' }}>STATUS</th>
+                  </>
+                )}
                 <th style={{ padding: '12px 14px', fontWeight: 600, color: 'var(--text-muted)', textAlign: 'right' }}>AÇÕES</th>
               </tr>
             </thead>
@@ -599,41 +664,43 @@ export const EstoqueTab: React.FC = () => {
                       )}
                     </td>
 
-                    {/* Validade e Lote */}
-                    <td style={{ padding: '12px 14px' }}>
-                      {prod.dataValidade ? (
-                        <div>
-                          {prod.statusValidade === 'VENCIDO' ? (
-                            <span
-                              className="badge badge-danger"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
-                            >
-                              <AlertTriangle size={11} /> Vencido
-                            </span>
-                          ) : prod.statusValidade === 'ALERTA' ? (
-                            <span
-                              className="badge badge-amber"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
-                            >
-                              <Calendar size={11} /> Vence em {prod.diasParaVencer}d
-                            </span>
-                          ) : (
-                            <span
-                              className="badge badge-green"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
-                            >
-                              <CheckCircle2 size={11} /> Válido
-                            </span>
-                          )}
-                          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
-                            {new Date(prod.dataValidade).toLocaleDateString('pt-BR')}
-                            {prod.lote && ` (Lt: ${prod.lote})`}
+                    {/* Validade e Lote (apenas planos com controle de estoque) */}
+                    {!isSomenteCatalogo && (
+                      <td style={{ padding: '12px 14px' }}>
+                        {prod.dataValidade ? (
+                          <div>
+                            {prod.statusValidade === 'VENCIDO' ? (
+                              <span
+                                className="badge badge-danger"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
+                              >
+                                <AlertTriangle size={11} /> Vencido
+                              </span>
+                            ) : prod.statusValidade === 'ALERTA' ? (
+                              <span
+                                className="badge badge-amber"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
+                              >
+                                <Calendar size={11} /> Vence em {prod.diasParaVencer}d
+                              </span>
+                            ) : (
+                              <span
+                                className="badge badge-green"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.7rem' }}
+                              >
+                                <CheckCircle2 size={11} /> Válido
+                              </span>
+                            )}
+                            <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: '2px' }}>
+                              {new Date(prod.dataValidade).toLocaleDateString('pt-BR')}
+                              {prod.lote && ` (Lt: ${prod.lote})`}
+                            </div>
                           </div>
-                        </div>
-                      ) : (
-                        <span style={{ color: '#64748b', fontSize: '0.72rem' }}>Sem validade</span>
-                      )}
-                    </td>
+                        ) : (
+                          <span style={{ color: '#64748b', fontSize: '0.72rem' }}>Sem validade</span>
+                        )}
+                      </td>
+                    )}
 
                     <td style={{ padding: '12px 14px' }}>
                       <span className="badge badge-gray">{prod.unidadeMedida}</span>
@@ -644,27 +711,31 @@ export const EstoqueTab: React.FC = () => {
                     <td style={{ padding: '12px 14px', fontWeight: 700, color: 'var(--accent-green)' }}>
                       {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(prod.precoVenda)}
                     </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{prod.saldoFisico}</td>
-                    <td
-                      style={{
-                        padding: '12px 14px',
-                        fontWeight: 700,
-                        color: prod.saldoDisponivel <= 0 ? '#f87171' : '#34d399',
-                      }}
-                    >
-                      {prod.saldoDisponivel}
-                    </td>
-                    <td style={{ padding: '12px 14px' }}>
-                      {prod.abaixoMinimo ? (
-                        <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <AlertTriangle size={12} /> Abaixo Mínimo
-                        </span>
-                      ) : (
-                        <span className="badge badge-green" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <CheckCircle2 size={12} /> Normal
-                        </span>
-                      )}
-                    </td>
+                    {!isSomenteCatalogo && (
+                      <>
+                        <td style={{ padding: '12px 14px', fontWeight: 600 }}>{prod.saldoFisico}</td>
+                        <td
+                          style={{
+                            padding: '12px 14px',
+                            fontWeight: 700,
+                            color: prod.saldoDisponivel <= 0 ? '#f87171' : '#34d399',
+                          }}
+                        >
+                          {prod.saldoDisponivel}
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          {prod.abaixoMinimo ? (
+                            <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <AlertTriangle size={12} /> Abaixo Mínimo
+                            </span>
+                          ) : (
+                            <span className="badge badge-green" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <CheckCircle2 size={12} /> Normal
+                            </span>
+                          )}
+                        </td>
+                      </>
+                    )}
                     <td style={{ padding: '12px 14px', textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                         <button
@@ -683,26 +754,30 @@ export const EstoqueTab: React.FC = () => {
                         >
                           <Edit3 size={13} /> Editar
                         </button>
-                        <button
-                          onClick={() => {
-                            setProdutoSelecionado(prod);
-                            setMovQuantidade(1);
-                            setModalMovimento(true);
-                          }}
-                          className="btn btn-secondary"
-                          style={{ padding: '5px 8px', fontSize: '0.74rem' }}
-                          title="Lançar Ajuste Manual"
-                        >
-                          <Boxes size={13} /> Ajuste
-                        </button>
-                        <button
-                          onClick={() => abrirExtrato(prod)}
-                          className="btn btn-secondary"
-                          style={{ padding: '5px 8px', fontSize: '0.74rem' }}
-                          title="Extrato de Movimentações"
-                        >
-                          <History size={13} />
-                        </button>
+                        {!isSomenteCatalogo && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setProdutoSelecionado(prod);
+                                setMovQuantidade(1);
+                                setModalMovimento(true);
+                              }}
+                              className="btn btn-secondary"
+                              style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                              title="Lançar Ajuste Manual"
+                            >
+                              <Boxes size={13} /> Ajuste
+                            </button>
+                            <button
+                              onClick={() => abrirExtrato(prod)}
+                              className="btn btn-secondary"
+                              style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                              title="Extrato de Movimentações"
+                            >
+                              <History size={13} />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -996,28 +1071,30 @@ export const EstoqueTab: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div>
-                  <label className="input-label">Estoque Mínimo</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formEstoqueMinimo}
-                    onChange={(e) => setFormEstoqueMinimo(Number(e.target.value))}
-                    className="input-field"
-                  />
+              {!isSomenteCatalogo && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label className="input-label">Estoque Mínimo</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formEstoqueMinimo}
+                      onChange={(e) => setFormEstoqueMinimo(Number(e.target.value))}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label className="input-label">Saldo Inicial Físico</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formSaldoInicial}
+                      onChange={(e) => setFormSaldoInicial(Number(e.target.value))}
+                      className="input-field"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="input-label">Saldo Inicial Físico</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formSaldoInicial}
-                    onChange={(e) => setFormSaldoInicial(Number(e.target.value))}
-                    className="input-field"
-                  />
-                </div>
-              </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
                 <button type="button" onClick={() => setModalNovoProduto(false)} className="btn btn-secondary">
@@ -1364,7 +1441,6 @@ export const EstoqueTab: React.FC = () => {
                   value={movTipo}
                   onChange={(e) => setMovTipo(e.target.value as any)}
                   className="input-field"
-                  style={{ background: '#181b22' }}
                 >
                   <option value="ENTRADA">ENTRADA (Acréscimo de compra)</option>
                   <option value="AJUSTE_POSITIVO">AJUSTE POSITIVO (Contagem / Inventário)</option>

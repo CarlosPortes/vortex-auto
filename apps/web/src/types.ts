@@ -52,6 +52,7 @@ export interface Colaborador {
   email: string;
   ativo: boolean;
   alcadaDesconto: number;
+  percentualComissao?: number;
   perfis: Array<{ codigo: string; nome: string }>;
   dataEntrada: string;
 }
@@ -142,6 +143,7 @@ export interface Atendimento {
   queixaPrincipal: string;
   dataEntrada: string;
   previsaoEntrega?: string | null;
+  assinaturaEntradaBase64?: string | null;
   cliente: Cliente;
   veiculo: Veiculo;
   usuarioAbertura?: { id: string; nome: string; email?: string } | null;
@@ -196,6 +198,12 @@ export interface DecisaoComercial {
   usuarioRegistrador?: { id: string; nome: string } | null;
 }
 
+export interface ParcelaPagamentoOrcamento {
+  numero: number;
+  dataVencimento: string;
+  valor: number;
+}
+
 export interface VersaoOrcamento {
   id: string;
   orcamentoId: string;
@@ -204,6 +212,13 @@ export interface VersaoOrcamento {
   validadeDias: number;
   apresentadaEm?: string | null;
   observacoesComerciais?: string | null;
+  descontoServicosTipo?: 'VALOR' | 'PERCENTUAL' | string;
+  descontoServicosValor?: number;
+  descontoPecasTipo?: 'VALOR' | 'PERCENTUAL' | string;
+  descontoPecasValor?: number;
+  formaPagamento?: string | null;
+  numeroParcelas?: number;
+  parcelasPagamento?: ParcelaPagamentoOrcamento[] | null;
   valorTotalPecas: number;
   valorTotalServicos: number;
   valorDescontoGeral: number;
@@ -390,8 +405,72 @@ export interface EntregaVeiculo {
   liberadaComDebito: boolean;
   motivoLiberacaoComDebito?: string | null;
   observacoes?: string | null;
+  assinaturaEntregaBase64?: string | null;
   dataHoraEntrega: string;
   usuarioEntrega?: { id: string; nome: string; email?: string } | null;
+}
+
+export interface DespesaPagar {
+  id: string;
+  codigoFormatado: string;
+  descricao: string;
+  categoria: string;
+  fornecedorNome?: string | null;
+  valor: number;
+  dataVencimento: string;
+  dataPagamento?: string | null;
+  status: 'PENDENTE' | 'PAGA' | 'ATRASADA' | 'CANCELADA' | string;
+  meioPagamento?: string | null;
+  recorrente: boolean;
+  observacoes?: string | null;
+  usuarioNome?: string;
+  criadoEm: string;
+}
+
+export interface FluxoCaixaData {
+  resumo: {
+    totalEntradasRealizadas: number;
+    totalRecebidoOS: number;
+    totalVendasBalcao: number;
+    totalSaidasPagas: number;
+    saldoCaixaReal: number;
+    totalAReceber: number;
+    totalAPagar: number;
+    saldoProjetado: number;
+  };
+  despesasPorCategoria: Array<{ categoria: string; valor: number }>;
+  movimentacoes: Array<{
+    id: string;
+    tipo: 'ENTRADA' | 'SAIDA';
+    origem: string;
+    codigo: string;
+    descricao: string;
+    categoria: string;
+    meioPagamento: string;
+    valor: number;
+    data: string;
+  }>;
+}
+
+export interface ComissaoColaborador {
+  usuarioId: string;
+  nome: string;
+  email: string;
+  perfis: string[];
+  percentualComissao: number;
+  qtdOS: number;
+  baseServicos: number;
+  valorComissao: number;
+  itens: Array<{
+    osCodigo: string;
+    atendimentoCodigo: string;
+    cliente: string;
+    veiculo: string;
+    dataConclusao?: string | null;
+    baseCalculo: number;
+    comissaoGerada: number;
+    statusFinanceiro: string;
+  }>;
 }
 
 // -------------------------------------------------------------

@@ -79,10 +79,18 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
   const [razaoSocial, setRazaoSocial] = useState(context.razaoSocialEmpresa);
   const [nomeFantasia, setNomeFantasia] = useState('');
   const [cnpj, setCnpj] = useState('');
+  const [inscricaoEstadual, setInscricaoEstadual] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [emailEmpresa, setEmailEmpresa] = useState('');
+  const [enderecoEmpresa, setEnderecoEmpresa] = useState('');
   const [cidade, setCidade] = useState('');
   const [uf, setUf] = useState('SP');
   const [logoUrl, setLogoUrl] = useState<string>(context.logoUrl || '');
+  // Integração WhatsApp (Evolution API)
+  const [evolutionApiUrl, setEvolutionApiUrl] = useState('');
+  const [evolutionInstance, setEvolutionInstance] = useState('');
+  const [evolutionApiKey, setEvolutionApiKey] = useState('');
+  const [testandoEvolution, setTestandoEvolution] = useState(false);
   const [salvandoEmpresa, setSalvandoEmpresa] = useState(false);
 
   // Colaboradores
@@ -97,6 +105,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
   const [uEmail, setUEmail] = useState('');
   const [uSenha, setUSenha] = useState('');
   const [uAlcada, setUAlcada] = useState<number>(10);
+  const [uComissao, setUComissao] = useState<number>(0);
   const [uAtivo, setUAtivo] = useState(true);
   const [uPerfis, setUPerfis] = useState<string[]>(['TECNICO']);
   const [salvandoUsuario, setSalvandoUsuario] = useState(false);
@@ -124,10 +133,16 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
       setRazaoSocial(resEmp.dados.razaoSocial || '');
       setNomeFantasia(resEmp.dados.nomeFantasia || '');
       setCnpj(resEmp.dados.cnpj || '');
+      setInscricaoEstadual(resEmp.dados.inscricaoEstadual || '');
       setTelefone(resEmp.dados.telefone || '');
+      setEmailEmpresa(resEmp.dados.email || '');
+      setEnderecoEmpresa(resEmp.dados.endereco || '');
       setCidade(resEmp.dados.cidade || '');
       setUf(resEmp.dados.uf || 'SP');
       setLogoUrl(resEmp.dados.logoUrl || '');
+      setEvolutionApiUrl(resEmp.dados.evolutionApiUrl || '');
+      setEvolutionInstance(resEmp.dados.evolutionInstance || '');
+      setEvolutionApiKey(resEmp.dados.evolutionApiKey || '');
     }
 
     if (resColab.sucesso && Array.isArray(resColab.dados)) {
@@ -160,20 +175,37 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
       body: JSON.stringify({
         razaoSocial,
         nomeFantasia,
+        inscricaoEstadual,
         telefone,
+        email: emailEmpresa,
+        endereco: enderecoEmpresa,
         cidade,
         uf,
         logoUrl: logoUrl || null,
+        evolutionApiUrl,
+        evolutionInstance,
+        evolutionApiKey,
       }),
     });
 
     setSalvandoEmpresa(false);
     if (res.sucesso) {
-      setFeedback({ tipo: 'sucesso', texto: 'Dados e logotipo da oficina atualizados com sucesso!' });
+      setFeedback({ tipo: 'sucesso', texto: 'Dados, logotipo e configurações de WhatsApp atualizados com sucesso!' });
       onEmpresaAtualizada();
     } else {
       setFeedback({ tipo: 'erro', texto: res.mensagem || 'Não foi possível salvar os dados da oficina.' });
     }
+  };
+
+  const handleTestarEvolution = async () => {
+    setTestandoEvolution(true);
+    setFeedback(null);
+    const res = await apiRequest('/admin/empresa/evolution/testar');
+    setTestandoEvolution(false);
+    setFeedback({
+      tipo: res.sucesso ? 'sucesso' : 'erro',
+      texto: res.mensagem || (res.sucesso ? 'Evolution API conectada!' : 'Erro ao conectar na Evolution API.'),
+    });
   };
 
   const abrirModalNovoColaborador = () => {
@@ -182,6 +214,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
     setUEmail('');
     setUSenha('oficina123');
     setUAlcada(10);
+    setUComissao(0);
     setUAtivo(true);
     setUPerfis(['TECNICO']);
     setFeedback(null);
@@ -194,6 +227,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
     setUEmail(c.email);
     setUSenha('');
     setUAlcada(c.alcadaDesconto || 0);
+    setUComissao(c.percentualComissao || 0);
     setUAtivo(c.ativo);
     setUPerfis(c.perfis.length > 0 ? c.perfis.map((p) => p.codigo) : ['TECNICO']);
     setFeedback(null);
@@ -222,6 +256,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
             nome: uNome,
             ativo: uAtivo,
             alcadaDesconto: Number(uAlcada) || 0,
+            percentualComissao: Number(uComissao) || 0,
             perfis: uPerfis,
             novaSenha: uSenha.trim().length >= 6 ? uSenha.trim() : undefined,
           }),
@@ -233,6 +268,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
             email: uEmail,
             senha: uSenha,
             alcadaDesconto: Number(uAlcada) || 0,
+            percentualComissao: Number(uComissao) || 0,
             perfis: uPerfis,
           }),
         });
@@ -398,6 +434,7 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                       <th style={{ padding: '12px 14px' }}>E-mail de Acesso</th>
                       <th style={{ padding: '12px 14px' }}>Perfis & Atividades</th>
                       <th style={{ padding: '12px 14px' }}>Alçada Desconto</th>
+                      <th style={{ padding: '12px 14px' }}>Comissão OS</th>
                       <th style={{ padding: '12px 14px' }}>Status</th>
                       <th style={{ padding: '12px 14px', textAlign: 'right' }}>Ações</th>
                     </tr>
@@ -418,6 +455,9 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                         </td>
                         <td style={{ padding: '14px', fontWeight: 600, color: 'var(--accent-amber)' }}>
                           {colab.alcadaDesconto > 0 ? `Até ${colab.alcadaDesconto}%` : 'Sem alçada'}
+                        </td>
+                        <td style={{ padding: '14px', fontWeight: 700, color: (colab.percentualComissao || 0) > 0 ? '#10b981' : 'var(--text-muted)' }}>
+                          {(colab.percentualComissao || 0) > 0 ? `${colab.percentualComissao}%` : '—'}
                         </td>
                         <td style={{ padding: '14px' }}>
                           <span className={`badge ${colab.ativo ? 'badge-green' : 'badge-red'}`}>
@@ -590,7 +630,21 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                 <input type="text" disabled value={cnpj} className="input-field" style={{ opacity: 0.7 }} />
               </div>
               <div>
-                <label className="input-label">Telefone / WhatsApp da Oficina</label>
+                <label className="input-label">Inscrição Estadual (Exibida no Orçamento PDF)</label>
+                <input
+                  type="text"
+                  disabled={!podeEditarEmpresa}
+                  value={inscricaoEstadual}
+                  onChange={(e) => setInscricaoEstadual(e.target.value)}
+                  placeholder="Ex: 123.456.789.012 ou ISENTO"
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="input-label">Telefone / WhatsApp da Oficina *</label>
                 <input
                   type="text"
                   required
@@ -600,6 +654,29 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                   className="input-field"
                 />
               </div>
+              <div>
+                <label className="input-label">E-mail de Contato (Exibido no Orçamento PDF)</label>
+                <input
+                  type="email"
+                  disabled={!podeEditarEmpresa}
+                  value={emailEmpresa}
+                  onChange={(e) => setEmailEmpresa(e.target.value)}
+                  placeholder="contato@suaoficina.com.br"
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="input-label">Endereço Completo (Rua, Número, Bairro, CEP)</label>
+              <input
+                type="text"
+                disabled={!podeEditarEmpresa}
+                value={enderecoEmpresa}
+                onChange={(e) => setEnderecoEmpresa(e.target.value)}
+                placeholder="Ex: Av. Brasil, 1250 - Centro - CEP 01000-000"
+                className="input-field"
+              />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
@@ -625,6 +702,78 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                   onChange={(e) => setUf(e.target.value.toUpperCase())}
                   className="input-field"
                 />
+              </div>
+            </div>
+
+            {/* Integração WhatsApp via Evolution API */}
+            <div
+              style={{
+                marginTop: '8px',
+                padding: '16px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(16, 185, 129, 0.06)',
+                border: '1px solid rgba(16, 185, 129, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.9rem', color: '#10b981' }}>
+                    📲 Integração WhatsApp — Evolution API (Opcional)
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    Quando configurada, o botão "Enviar no WhatsApp" dispara o orçamento automaticamente pelo seu número sem precisar abrir o WhatsApp Web.
+                  </div>
+                </div>
+                {podeEditarEmpresa && (
+                  <button
+                    type="button"
+                    disabled={testandoEvolution}
+                    onClick={handleTestarEvolution}
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 12px', fontSize: '0.76rem', borderColor: '#10b981', color: '#10b981' }}
+                  >
+                    {testandoEvolution ? 'Testando...' : 'Testar Conexão Evolution'}
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                <div>
+                  <label className="input-label">URL do Servidor Evolution API</label>
+                  <input
+                    type="url"
+                    disabled={!podeEditarEmpresa}
+                    value={evolutionApiUrl}
+                    onChange={(e) => setEvolutionApiUrl(e.target.value)}
+                    placeholder="https://evolution.seudominio.com.br"
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Nome da Instância</label>
+                  <input
+                    type="text"
+                    disabled={!podeEditarEmpresa}
+                    value={evolutionInstance}
+                    onChange={(e) => setEvolutionInstance(e.target.value)}
+                    placeholder="Ex: oficina-principal"
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Global / Instance API Key</label>
+                  <input
+                    type="password"
+                    disabled={!podeEditarEmpresa}
+                    value={evolutionApiKey}
+                    onChange={(e) => setEvolutionApiKey(e.target.value)}
+                    placeholder="Sua apikey secreta"
+                    className="input-field"
+                  />
+                </div>
               </div>
             </div>
 
@@ -721,16 +870,31 @@ export const MinhaOficinaTab: React.FC<MinhaOficinaTabProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="input-label">Alçada Máxima de Desconto (%)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={uAlcada}
-                  onChange={(e) => setUAlcada(Number(e.target.value))}
-                  className="input-field"
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="input-label">Alçada Máxima de Desconto (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={uAlcada}
+                    onChange={(e) => setUAlcada(Number(e.target.value))}
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Comissão sobre Serviços (%)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={100}
+                    value={uComissao}
+                    onChange={(e) => setUComissao(Number(e.target.value))}
+                    placeholder="Ex: 10"
+                    className="input-field"
+                  />
+                </div>
               </div>
 
               <div>

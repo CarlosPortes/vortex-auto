@@ -15,11 +15,17 @@ model Empresa {
   razaoSocial     String   @map("razao_social")
   nomeFantasia    String?  @map("nome_fantasia")
   cnpj            String   @unique
-  telefone        String
-  cidade          String
-  uf              String   @db.VarChar(2)
-  logoUrl         String?  @map("logo_url") @db.Text
-  planoAssinatura String   @default("BASICO") @map("plano_assinatura") // BASICO, INTERMEDIARIO, AVANCADO
+  telefone          String
+  email             String?
+  endereco          String?
+  inscricaoEstadual String?  @map("inscricao_estadual")
+  cidade            String
+  uf                String   @db.VarChar(2)
+  logoUrl           String?  @map("logo_url") @db.Text
+  evolutionApiUrl   String?  @map("evolution_api_url")
+  evolutionApiKey   String?  @map("evolution_api_key")
+  evolutionInstance String?  @map("evolution_instance")
+  planoAssinatura   String   @default("BASICO") @map("plano_assinatura") // BASICO, INTERMEDIARIO, AVANCADO
   comFotos        Boolean  @default(true) @map("com_fotos")
   ativo           Boolean  @default(true)
   criadoEm        DateTime @default(now()) @map("criado_em")
@@ -55,6 +61,7 @@ model Empresa {
   vendasBalcao       VendaBalcao[]
   servicosCatalogo   ServicoCatalogo[]
   fotosOS            FotoOS[]
+  despesasPagar      DespesaPagar[]
 
   @@map("empresas")
 }
@@ -101,8 +108,9 @@ model Usuario {
   recebimentosReg     Recebimento[]           @relation("UsuarioRecebimento")
   entregasRealizadas  EntregaVeiculo[]        @relation("UsuarioEntrega")
   garantiasDecididas  GarantiaAtendimento[]   @relation("UsuarioDecisaoGarantia")
-  comprasRegistradas     Compra[]              @relation("UsuarioCompra")
-  vendasBalcaoRegistradas VendaBalcao[]        @relation("UsuarioVendaBalcao")
+  comprasRegistradas      Compra[]       @relation("UsuarioCompra")
+  vendasBalcaoRegistradas VendaBalcao[]  @relation("UsuarioVendaBalcao")
+  despesasCriadas         DespesaPagar[] @relation("UsuarioDespesaPagar")
 
   @@map("usuarios")
 }
@@ -112,9 +120,10 @@ model VinculoUsuarioEmpresa {
   usuarioId      String   @map("usuario_id")
   empresaId      String   @map("empresa_id")
   unidadeId      String   @map("unidade_id")
-  ativo          Boolean  @default(true)
-  alcadaDesconto Decimal  @default(0.0) @map("alcada_desconto") @db.Decimal(12, 2)
-  criadoEm       DateTime @default(now()) @map("criado_em")
+  ativo              Boolean  @default(true)
+  alcadaDesconto     Decimal  @default(0.0) @map("alcada_desconto") @db.Decimal(12, 2)
+  percentualComissao Decimal  @default(0.0) @map("percentual_comissao") @db.Decimal(5, 2)
+  criadoEm           DateTime @default(now()) @map("criado_em")
   atualizadoEm   DateTime @updatedAt @map("atualizado_em")
 
   usuario Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
@@ -321,9 +330,10 @@ model Atendimento {
   status            String    @default("CONFIRMADO")
   queixaPrincipal   String    @map("queixa_principal")
   dataEntrada       DateTime  @default(now()) @map("data_entrada")
-  previsaoEntrega   DateTime? @map("previsao_entrega")
-  finalizadoEm      DateTime? @map("finalizado_em")
-  criadoEm          DateTime  @default(now()) @map("criado_em")
+  previsaoEntrega         DateTime? @map("previsao_entrega")
+  finalizadoEm            DateTime? @map("finalizado_em")
+  assinaturaEntradaBase64 String?   @map("assinatura_entrada_base64") @db.Text
+  criadoEm                DateTime  @default(now()) @map("criado_em")
   atualizadoEm      DateTime  @updatedAt @map("atualizado_em")
 
   empresa         Empresa          @relation(fields: [empresaId], references: [id], onDelete: Cascade)
@@ -419,6 +429,13 @@ model VersaoOrcamento {
   validadeDias          Int       @default(10) @map("validade_dias")
   apresentadaEm         DateTime? @map("apresentada_em")
   observacoesComerciais String?   @map("observacoes_comerciais")
+  descontoServicosTipo  String    @default("VALOR") @map("desconto_servicos_tipo") // VALOR, PERCENTUAL
+  descontoServicosValor Decimal   @default(0.0) @map("desconto_servicos_valor") @db.Decimal(12, 2)
+  descontoPecasTipo     String    @default("VALOR") @map("desconto_pecas_tipo") // VALOR, PERCENTUAL
+  descontoPecasValor    Decimal   @default(0.0) @map("desconto_pecas_valor") @db.Decimal(12, 2)
+  formaPagamento        String?   @map("forma_pagamento") // PIX, TRANSFERENCIA, CARTAO_CREDITO, CARTAO_DEBITO, BOLETO, DINHEIRO
+  numeroParcelas        Int       @default(1) @map("numero_parcelas")
+  parcelasPagamento     Json?     @map("parcelas_pagamento") // Array<{ numero, dataVencimento, valor }>
   valorTotalPecas       Decimal   @default(0.0) @map("valor_total_pecas") @db.Decimal(12, 2)
   valorTotalServicos    Decimal   @default(0.0) @map("valor_total_servicos") @db.Decimal(12, 2)
   valorDescontoGeral    Decimal   @default(0.0) @map("valor_desconto_geral") @db.Decimal(12, 2)
@@ -752,6 +769,7 @@ model EntregaVeiculo {
   liberadaComDebito        Boolean  @default(false) @map("liberada_com_debito")
   motivoLiberacaoComDebito String?  @map("motivo_liberacao_com_debito")
   observacoes              String?
+  assinaturaEntregaBase64  String?  @map("assinatura_entrega_base64") @db.Text
   dataHoraEntrega          DateTime @default(now()) @map("data_hora_entrega")
   criadoEm                 DateTime @default(now()) @map("criado_em")
 
@@ -952,6 +970,37 @@ model FotoOS {
   @@index([empresaId, ordemServicoId])
   @@index([empresaId, atendimentoId])
   @@map("fotos_os")
+}
+
+// -------------------------------------------------------------
+// Onda 1: Contas a Pagar, Despesas Fixas/Variáveis & Fluxo de Caixa
+// -------------------------------------------------------------
+model DespesaPagar {
+  id               String    @id @default(uuid())
+  empresaId        String    @map("empresa_id")
+  numeroSequencial Int       @map("numero_sequencial")
+  codigoFormatado  String    @map("codigo_formatado") // Ex: PAG-2026-0001
+  descricao        String
+  categoria        String    @default("OUTROS") // ALUGUEL, ENERGIA_AGUA, FOLHA_PAGAMENTO, COMISSAO, FORNECEDORES, FERRAMENTAS, IMPOSTOS, MARKETING, MANUTENCAO, OUTROS
+  fornecedorNome   String?   @map("fornecedor_nome")
+  valor            Decimal   @db.Decimal(12, 2)
+  dataVencimento   DateTime  @map("data_vencimento")
+  dataPagamento    DateTime? @map("data_pagamento")
+  status           String    @default("PENDENTE") // PENDENTE, PAGA, CANCELADA
+  meioPagamento    String?   @map("meio_pagamento")
+  recorrente       Boolean   @default(false)
+  observacoes      String?
+  usuarioId        String    @map("usuario_id")
+  criadoEm         DateTime  @default(now()) @map("criado_em")
+  atualizadoEm     DateTime  @updatedAt @map("atualizado_em")
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuario Usuario @relation("UsuarioDespesaPagar", fields: [usuarioId], references: [id])
+
+  @@unique([empresaId, numeroSequencial])
+  @@index([empresaId, status])
+  @@index([empresaId, dataVencimento])
+  @@map("despesas_pagar")
 }
 
 

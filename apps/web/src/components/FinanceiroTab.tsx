@@ -18,8 +18,14 @@ import {
 import { Atendimento, Cobranca } from '../types';
 import { apiRequest } from '../api';
 import { ModalCalculadoraMaquininha } from './ModalCalculadoraMaquininha';
+import {
+  ContasPagarPanel,
+  FluxoCaixaPanel,
+  ComissoesEquipePanel,
+} from './FinanceiroOnda1Panels';
 
 export const FinanceiroTab: React.FC = () => {
+  const [subAbaFin, setSubAbaFin] = useState<'RECEBER' | 'PAGAR' | 'FLUXO_CAIXA' | 'COMISSOES'>('RECEBER');
   const [cobrancas, setCobrancas] = useState<Cobranca[]>([]);
   const [loading, setLoading] = useState(false);
   const [busca, setBusca] = useState('');
@@ -269,6 +275,60 @@ export const FinanceiroTab: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Navegação Interna do Módulo Financeiro Completo */}
+      <div
+        className="glass-panel"
+        style={{
+          padding: '12px 16px',
+          display: 'flex',
+          gap: '8px',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setSubAbaFin('RECEBER')}
+            className={`btn ${subAbaFin === 'RECEBER' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+          >
+            💰 Contas a Receber ({cobrancas.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubAbaFin('PAGAR')}
+            className={`btn ${subAbaFin === 'PAGAR' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+          >
+            💸 Contas a Pagar (Despesas)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubAbaFin('FLUXO_CAIXA')}
+            className={`btn ${subAbaFin === 'FLUXO_CAIXA' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+          >
+            📊 Fluxo de Caixa (Entradas vs. Saídas)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubAbaFin('COMISSOES')}
+            className={`btn ${subAbaFin === 'COMISSOES' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '8px 14px', fontSize: '0.82rem' }}
+          >
+            👨‍🔧 Comissões da Equipe
+          </button>
+        </div>
+      </div>
+
+      {subAbaFin === 'PAGAR' && <ContasPagarPanel />}
+      {subAbaFin === 'FLUXO_CAIXA' && <FluxoCaixaPanel />}
+      {subAbaFin === 'COMISSOES' && <ComissoesEquipePanel />}
+
+      {subAbaFin === 'RECEBER' && (
+      <>
       {/* Top Banner KPI */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
         <div className="glass-panel" style={{ padding: '16px', display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -928,6 +988,8 @@ export const FinanceiroTab: React.FC = () => {
             });
           }}
         />
+      )}
+      </>
       )}
     </div>
   );

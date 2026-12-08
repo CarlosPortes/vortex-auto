@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   XCircle,
   Plus,
-  Send,
   UserCheck,
   Trash2,
   AlertCircle,
@@ -27,7 +26,6 @@ import {
   Calculator,
   Printer,
   ZoomIn,
-  MessageCircle,
 } from 'lucide-react';
 import {
   Atendimento,
@@ -44,6 +42,8 @@ import {
 } from '../types';
 import { apiRequest } from '../api';
 import { ModalCalculadoraMaquininha } from './ModalCalculadoraMaquininha';
+import { AssinaturaDigitalPad } from './AssinaturaDigitalPad';
+import { OrcamentoProfissionalSection } from './OrcamentoProfissionalSection';
 
 const ETAPAS_ATENDIMENTO = [
   { id: 'CONFIRMADO', label: '1. Recepção / Entrada' },
@@ -126,14 +126,14 @@ interface AtendimentoDetalhesModalProps {
   onClose: () => void;
   onUpdated: () => void;
   initialSubAba?:
-    | 'FOTOS'
-    | 'DIAGNOSTICO'
-    | 'ORCAMENTOS'
-    | 'APROVACAO'
-    | 'ORDEM_SERVICO'
-    | 'INSPECAO'
-    | 'FINANCEIRO_ENTREGA'
-    | 'COMPLEMENTOS_GARANTIA';
+  | 'FOTOS'
+  | 'DIAGNOSTICO'
+  | 'ORCAMENTOS'
+  | 'APROVACAO'
+  | 'ORDEM_SERVICO'
+  | 'INSPECAO'
+  | 'FINANCEIRO_ENTREGA'
+  | 'COMPLEMENTOS_GARANTIA';
 }
 
 export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> = ({
@@ -196,6 +196,10 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
   const [entKmSaida, setEntKmSaida] = useState<number>(atendimento.medicao?.quilometragem || 0);
   const [entObs, setEntObs] = useState('');
   const [entMotivoDebito, setEntMotivoDebito] = useState('');
+  const [entAssinatura, setEntAssinatura] = useState<string | null>(null);
+  const [assinaturaEntradaSalva, setAssinaturaEntradaSalva] = useState<string | null>(
+    atendimento.assinaturaEntradaBase64 || null
+  );
   const [salvandoEnt, setSalvandoEnt] = useState(false);
 
   // Estados ENT-006: Serviços de Terceiros e Garantias
@@ -233,24 +237,6 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
   const [catalogoServicos, setCatalogoServicos] = useState<ServicoCatalogo[]>([]);
 
   const isObjetoBancada = atendimento.veiculo.placa.startsWith('SRV');
-
-  // Form Novo Orçamento
-  const [criandoVersao, setCriandoVersao] = useState(false);
-  const [itensNovoOrcamento, setItensNovoOrcamento] = useState<
-    Array<{ tipo: 'PECA' | 'SERVICO'; descricao: string; quantidade: number; unidadeMedida: string; valorUnitario: number; valorDesconto: number }>
-  >([
-    {
-      tipo: 'SERVICO',
-      descricao: atendimento.queixaPrincipal || 'Mão de Obra / Serviço Técnico',
-      quantidade: 1,
-      unidadeMedida: 'UN',
-      valorUnitario: 0,
-      valorDesconto: 0,
-    },
-  ]);
-  const [validadeDias, setValidadeDias] = useState(10);
-  const [obsComerciais, setObsComerciais] = useState('');
-  const [salvandoOrc, setSalvandoOrc] = useState(false);
 
   // Decisão Comercial
   const [decisoesItens, setDecisoesItens] = useState<Record<string, 'APROVADO' | 'RECUSADO'>>({});
@@ -320,6 +306,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       }
       if (resDetalhe.dados.garantiasOrigem) {
         setGarantiasOrigem(resDetalhe.dados.garantiasOrigem);
+      }
+      if (resDetalhe.dados.assinaturaEntradaBase64 !== undefined) {
+        setAssinaturaEntradaSalva(resDetalhe.dados.assinaturaEntradaBase64 || null);
       }
     }
     if (resFotos.sucesso && resFotos.dados) {
@@ -398,56 +387,6 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
     }
   };
 
-  const handleEnviarOrcamentoWhatsApp = async (v: VersaoOrcamento) => {
-    const fmt = (val: number) =>
-      new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
-
-    const telLimpo = (atendimento.cliente.telefone || '').replace(/\D/g, '');
-    const foneWhats = telLimpo.length >= 10 && !telLimpo.startsWith('55') ? `55${telLimpo}` : telLimpo;
-
-    const alvoTexto = isObjetoBancada
-      ? `*Objeto / Item:* ${atendimento.veiculo.modelo} (${atendimento.veiculo.placa})`
-      : `*Veículo:* ${atendimento.veiculo.marca} ${atendimento.veiculo.modelo} — Placa *${atendimento.veiculo.placa}*`;
-
-    const linhasItens = v.itens
-      .map(
-        (it, idx) =>
-          `${idx + 1}. [${it.tipo === 'SERVICO' ? 'Serviço' : 'Peça'}] ${it.descricao} (${Number(it.quantidade)} ${it.unidadeMedida}) — *${fmt(Number(it.valorTotal))}*`
-      )
-      .join('\n');
-
-    const msg = [
-      `Olá, *${atendimento.cliente.nomeRazao}*! Segue o orçamento referente ao seu atendimento *${atendimento.codigoFormatado}* (Proposta v${v.numeroVersao}):`,
-      '',
-      alvoTexto,
-      `*Solicitação:* ${atendimento.queixaPrincipal}`,
-      '',
-      '*Itens do Orçamento:*',
-      linhasItens,
-      '',
-      `*Valor Total:* ${fmt(Number(v.valorTotalFinal))}`,
-      v.validadeDias ? `*Validade:* ${v.validadeDias} dia(s)` : '',
-      v.observacoesComerciais ? `*Condições:* ${v.observacoesComerciais}` : '',
-      '',
-      'Por favor, responda esta mensagem confirmando a *APROVAÇÃO* (total ou dos itens desejados) para iniciarmos a execução!',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const urlWhats = foneWhats
-      ? `https://wa.me/${foneWhats}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-
-    window.open(urlWhats, '_blank', 'noopener,noreferrer');
-
-    // Se ainda for rascunho, marca automaticamente como APRESENTADO (Aguardando Aprovação)
-    if (v.status === 'RASCUNHO') {
-      await handleApresentarProposta(v.id);
-    } else {
-      setSucessoMsg('WhatsApp aberto com o orçamento formatado para envio ao cliente!');
-    }
-  };
-
   const handleExcluirFoto = async (fotoId: string) => {
     setErrorMsg('');
     const res = await apiRequest(`/atendimentos/${atendimento.id}/fotos/${fotoId}`, {
@@ -514,19 +453,24 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
           <div><div class="muted">Total Líquido</div><strong>${fmt(cobranca.valorLiquido)}</strong></div>
           <div><div class="muted">Recebido</div><strong style="color:#047857">${fmt(cobranca.valorRecebido)}</strong></div>
         </div>
-        ${
-          pagamentosHtml
-            ? `<h3 style="margin-top:20px;font-size:14px;">Pagamentos Registrados</h3>
+        ${pagamentosHtml
+        ? `<h3 style="margin-top:20px;font-size:14px;">Pagamentos Registrados</h3>
                <table>
                  <thead><tr><th>Recibo</th><th>Data/Hora</th><th>Meio</th><th style="text-align:right">Valor</th></tr></thead>
                  <tbody>${pagamentosHtml}</tbody>
                </table>`
-            : ''
-        }
+        : ''
+      }
         <p class="muted" style="margin-top:28px;">Status financeiro: <strong>${cobranca.status.replace(/_/g, ' ')}</strong> • Saldo em aberto: <strong>${fmt(cobranca.saldoDevedor)}</strong></p>
-        <div style="margin-top:44px;display:flex;justify-content:space-between;gap:24px;">
+        <div style="margin-top:44px;display:flex;justify-content:space-between;gap:24px;align-items:flex-end;">
           <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura da Oficina</div>
-          <div style="flex:1;border-top:1px solid #333;padding-top:6px;text-align:center;font-size:12px;">Assinatura do Cliente / Recebedor</div>
+          <div style="flex:1;text-align:center;font-size:12px;">
+            ${entrega?.assinaturaEntregaBase64 || assinaturaEntradaSalva
+        ? `<img src="${entrega?.assinaturaEntregaBase64 || assinaturaEntradaSalva}" alt="Assinatura do Cliente" style="max-height:64px;display:block;margin:0 auto 4px auto;" />`
+        : ''
+      }
+            <div style="border-top:1px solid #333;padding-top:6px;">Assinatura do Cliente / Recebedor</div>
+          </div>
         </div>
         <div class="no-print" style="margin-top:24px;text-align:right;">
           <button onclick="window.print()" style="padding:10px 18px;font-weight:700;cursor:pointer;">Imprimir / Salvar PDF</button>
@@ -747,6 +691,7 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
         quilometragemSaida: Number(entKmSaida),
         observacoes: entObs,
         motivoLiberacaoComDebito: entMotivoDebito,
+        assinaturaEntregaBase64: entAssinatura || undefined,
       }),
     });
 
@@ -856,72 +801,6 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
       onUpdated();
     } else {
       setErrorMsg(res.mensagem || 'Falha ao salvar diagnóstico');
-    }
-  };
-
-  // Manipular Itens Novo Orçamento
-  const handleAddItem = () => {
-    setItensNovoOrcamento([
-      ...itensNovoOrcamento,
-      { tipo: 'PECA', descricao: '', quantidade: 1, unidadeMedida: 'UN', valorUnitario: 0, valorDesconto: 0 },
-    ]);
-  };
-
-  const handleRemoveItem = (index: number) => {
-    setItensNovoOrcamento(itensNovoOrcamento.filter((_, i) => i !== index));
-  };
-
-  const handleItemChange = (index: number, campo: string, valor: any) => {
-    const novos = [...itensNovoOrcamento];
-    (novos[index] as any)[campo] = valor;
-    setItensNovoOrcamento(novos);
-  };
-
-  // Salvar Nova Versão de Orçamento
-  const handleSalvarVersaoOrcamento = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSalvandoOrc(true);
-    setErrorMsg('');
-    setSucessoMsg('');
-
-    const res = await apiRequest(`/atendimentos/${atendimento.id}/orcamentos`, {
-      method: 'POST',
-      body: JSON.stringify({
-        validadeDias: Number(validadeDias),
-        observacoesComerciais: obsComerciais,
-        itens: itensNovoOrcamento.map((it) => ({
-          ...it,
-          quantidade: Number(it.quantidade),
-          valorUnitario: Number(it.valorUnitario),
-          valorDesconto: Number(it.valorDesconto),
-        })),
-      }),
-    });
-
-    setSalvandoOrc(false);
-    if (res.sucesso) {
-      setCriandoVersao(false);
-      setSucessoMsg('Nova versão de orçamento criada com sucesso!');
-      carregarDadosComerciais();
-      onUpdated();
-    } else {
-      setErrorMsg(res.mensagem || 'Falha ao criar orçamento');
-    }
-  };
-
-  // Apresentar Proposta ao Cliente
-  const handleApresentarProposta = async (versaoId: string) => {
-    setErrorMsg('');
-    const res = await apiRequest(`/orcamentos/versoes/${versaoId}/apresentar`, {
-      method: 'POST',
-    });
-
-    if (res.sucesso) {
-      setSucessoMsg('Orçamento apresentado! Status avançado para Aguardando Aprovação.');
-      carregarDadosComerciais();
-      onUpdated();
-    } else {
-      setErrorMsg(res.mensagem || 'Falha ao apresentar proposta');
     }
   };
 
@@ -1541,272 +1420,36 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
           </div>
         )}
 
-        {/* SUB-ABA 2: ORÇAMENTO VERSIONADO (HU-011) */}
+        {/* SUB-ABA 2: ORÇAMENTO PROFISSIONAL (SERVIÇOS + PEÇAS + DESCONTOS + PAGAMENTO + PDF + EVOLUTION WHATSAPP + E-MAIL) */}
         {subAba === 'ORCAMENTOS' && (
-          <div>
-            {!criandoVersao ? (
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                  <h4 style={{ fontSize: '1rem', fontWeight: 700 }}>Versões Comerciais da Proposta</h4>
-                  <button onClick={() => setCriandoVersao(true)} className="btn btn-primary">
-                    <Plus size={16} /> Nova Revisão de Orçamento
-                  </button>
-                </div>
-
-                {versoes.length === 0 ? (
-                  <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    Nenhum orçamento emitido ainda. Clique em "Nova Revisão de Orçamento" para adicionar peças e serviços.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {versoes.map((v) => (
-                      <div key={v.id} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '20px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                          <div>
-                            <span style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>
-                              Orçamento — Versão {v.numeroVersao}
-                            </span>
-                            <span className="badge badge-purple" style={{ marginLeft: '10px' }}>
-                              {v.status}
-                            </span>
-                          </div>
-
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '1.2rem', fontWeight: 800, color: '#34d399' }}>
-                              R$ {Number(v.valorTotalFinal).toFixed(2)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleEnviarOrcamentoWhatsApp(v)}
-                              className="btn btn-primary"
-                              style={{
-                                fontSize: '0.78rem',
-                                padding: '6px 12px',
-                                background: '#16a34a',
-                                borderColor: '#16a34a',
-                              }}
-                              title={`Enviar orçamento pelo WhatsApp para ${atendimento.cliente.telefone || 'cliente'}`}
-                            >
-                              <MessageCircle size={14} /> Enviar no WhatsApp
-                            </button>
-                            {v.status === 'RASCUNHO' && (
-                              <button
-                                onClick={() => handleApresentarProposta(v.id)}
-                                className="btn btn-secondary"
-                                style={{ fontSize: '0.78rem', padding: '6px 10px' }}
-                              >
-                                <Send size={14} /> Marcar Apresentado
-                              </button>
-                            )}
-                            {v.status !== 'APROVADA_TOTAL' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setVersaoSelecionada(v);
-                                  const inicial: Record<string, 'APROVADO' | 'RECUSADO'> = {};
-                                  v.itens.forEach((it) => {
-                                    inicial[it.id] = it.decisao === 'RECUSADO' ? 'RECUSADO' : 'APROVADO';
-                                  });
-                                  setDecisoesItens(inicial);
-                                  setSubAba('APROVACAO');
-                                }}
-                                className="btn btn-secondary"
-                                style={{ fontSize: '0.78rem', padding: '6px 10px', borderColor: 'var(--primary)', color: 'var(--primary)' }}
-                              >
-                                <CheckCircle2 size={14} /> Registrar Aprovação
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Itens da Versão */}
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem', marginTop: '10px' }}>
-                          <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-                              <th style={{ padding: '8px' }}>Tipo</th>
-                              <th style={{ padding: '8px' }}>Descrição</th>
-                              <th style={{ padding: '8px' }}>Qtd</th>
-                              <th style={{ padding: '8px' }}>Unitário</th>
-                              <th style={{ padding: '8px' }}>Total</th>
-                              <th style={{ padding: '8px' }}>Decisão</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {v.itens.map((it) => (
-                              <tr key={it.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
-                                <td style={{ padding: '8px' }}>
-                                  <span className={`badge ${it.tipo === 'PECA' ? 'badge-amber' : 'badge-blue'}`}>
-                                    {it.tipo}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '8px', fontWeight: 500 }}>{it.descricao}</td>
-                                <td style={{ padding: '8px' }}>{Number(it.quantidade)} {it.unidadeMedida}</td>
-                                <td style={{ padding: '8px' }}>R$ {Number(it.valorUnitario).toFixed(2)}</td>
-                                <td style={{ padding: '8px', fontWeight: 600 }}>R$ {Number(it.valorTotal).toFixed(2)}</td>
-                                <td style={{ padding: '8px' }}>
-                                  <span className={`badge ${it.decisao === 'APROVADO' ? 'badge-green' : it.decisao === 'RECUSADO' ? 'badge-amber' : 'badge-blue'}`}>
-                                    {it.decisao}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* Formulário Criar Versão */
-              <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                  <h4 style={{ fontSize: '1rem', fontWeight: 700 }}>Nova Revisão de Orçamento</h4>
-                  <button onClick={() => setCriandoVersao(false)} className="btn btn-secondary" style={{ fontSize: '0.8rem' }}>
-                    Voltar
-                  </button>
-                </div>
-
-                <form onSubmit={handleSalvarVersaoOrcamento} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  {/* Tabela de Itens */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                      <span className="input-label" style={{ marginBottom: 0 }}>Itens de Peças e Mão de Obra / Serviços</span>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        {catalogoServicos.length > 0 && (
-                          <select
-                            defaultValue=""
-                            onChange={(e) => {
-                              const srv = catalogoServicos.find((s) => s.id === e.target.value);
-                              if (srv) {
-                                setItensNovoOrcamento((prev) => [
-                                  ...prev,
-                                  {
-                                    tipo: 'SERVICO',
-                                    descricao: srv.nome,
-                                    quantidade: 1,
-                                    unidadeMedida: 'UN',
-                                    valorUnitario: Number(srv.valorSugerido) || 0,
-                                    valorDesconto: 0,
-                                  },
-                                ]);
-                              }
-                              e.target.value = '';
-                            }}
-                            className="input-field"
-                            style={{ width: 'auto', maxWidth: '280px', padding: '5px 10px', fontSize: '0.76rem' }}
-                          >
-                            <option value="">+ Inserir do Catálogo de Serviços...</option>
-                            {catalogoServicos.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                [{s.codigo}] {s.nome} — R$ {Number(s.valorSugerido).toFixed(2)}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <button type="button" onClick={handleAddItem} className="btn btn-secondary" style={{ fontSize: '0.74rem', padding: '5px 10px' }}>
-                          <Plus size={13} /> Adicionar Item Manual
-                        </button>
-                      </div>
-                    </div>
-
-                    {itensNovoOrcamento.map((it, idx) => (
-                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '100px 2fr 70px 60px 100px 36px', gap: '8px', alignItems: 'center' }}>
-                        <select
-                          value={it.tipo}
-                          onChange={(e) => handleItemChange(idx, 'tipo', e.target.value)}
-                          className="input-field"
-                        >
-                          <option value="SERVICO">Serviço</option>
-                          <option value="PECA">Peça</option>
-                        </select>
-
-                        <input
-                          type="text"
-                          required
-                          value={it.descricao}
-                          onChange={(e) => handleItemChange(idx, 'descricao', e.target.value)}
-                          placeholder="Descrição do item"
-                          className="input-field"
-                        />
-
-                        <input
-                          type="number"
-                          required
-                          min={0.1}
-                          step="any"
-                          value={it.quantidade}
-                          onChange={(e) => handleItemChange(idx, 'quantidade', e.target.value)}
-                          className="input-field"
-                          placeholder="Qtd"
-                        />
-
-                        <input
-                          type="text"
-                          value={it.unidadeMedida}
-                          onChange={(e) => handleItemChange(idx, 'unidadeMedida', e.target.value)}
-                          className="input-field"
-                          placeholder="UN"
-                        />
-
-                        <input
-                          type="number"
-                          required
-                          min={0}
-                          step="0.01"
-                          value={it.valorUnitario}
-                          onChange={(e) => handleItemChange(idx, 'valorUnitario', e.target.value)}
-                          className="input-field"
-                          placeholder="R$ Unit"
-                        />
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="btn btn-secondary"
-                          style={{ padding: '8px', color: '#f87171' }}
-                          title="Remover Item"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
-                    <div>
-                      <label className="input-label">Validade da Proposta (Dias)</label>
-                      <input
-                        type="number"
-                        value={validadeDias}
-                        onChange={(e) => setValidadeDias(Number(e.target.value))}
-                        className="input-field"
-                      />
-                    </div>
-                    <div>
-                      <label className="input-label">Observações Comerciais / Condições</label>
-                      <input
-                        type="text"
-                        value={obsComerciais}
-                        onChange={(e) => setObsComerciais(e.target.value)}
-                        placeholder="Ex: Peças originais com garantia de 1 ano, pagamento em até 6x sem juros"
-                        className="input-field"
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                    <button type="button" onClick={() => setCriandoVersao(false)} className="btn btn-secondary">
-                      Cancelar
-                    </button>
-                    <button type="submit" disabled={salvandoOrc} className="btn btn-primary">
-                      {salvandoOrc ? 'Criando Versão...' : 'Criar Versão do Orçamento'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
+          <OrcamentoProfissionalSection
+            atendimento={atendimento}
+            versoes={versoes}
+            catalogoServicos={catalogoServicos}
+            isObjetoBancada={isObjetoBancada}
+            onAtualizado={() => {
+              carregarDadosComerciais();
+              onUpdated();
+            }}
+            onIrAprovacao={(v) => {
+              setVersaoSelecionada(v);
+              const inicial: Record<string, 'APROVADO' | 'RECUSADO'> = {};
+              v.itens.forEach((it) => {
+                inicial[it.id] = it.decisao === 'RECUSADO' ? 'RECUSADO' : 'APROVADO';
+              });
+              setDecisoesItens(inicial);
+              setSubAba('APROVACAO');
+            }}
+            onFeedback={(tipo, texto) => {
+              if (tipo === 'sucesso') {
+                setErrorMsg('');
+                setSucessoMsg(texto);
+              } else {
+                setSucessoMsg('');
+                setErrorMsg(texto);
+              }
+            }}
+          />
         )}
 
         {/* SUB-ABA 3: DECISÃO COMERCIAL POR ITEM (HU-012/013) */}
@@ -2009,10 +1652,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                       <span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--primary)' }}>
                         {osVinculada.codigoFormatado}
                       </span>
-                      <span className={`badge ${
-                        osVinculada.status === 'CONCLUIDA' ? 'badge-green' :
+                      <span className={`badge ${osVinculada.status === 'CONCLUIDA' ? 'badge-green' :
                         osVinculada.status === 'EM_ANDAMENTO' ? 'badge-amber' : 'badge-purple'
-                      }`}>
+                        }`}>
                         {osVinculada.status}
                       </span>
                     </div>
@@ -2074,10 +1716,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span className={`badge ${
-                            ativ.status === 'CONCLUIDA' ? 'badge-green' :
+                          <span className={`badge ${ativ.status === 'CONCLUIDA' ? 'badge-green' :
                             ativ.status === 'EM_EXECUCAO' ? 'badge-amber' : 'badge-gray'
-                          }`}>
+                            }`}>
                             {ativ.status}
                           </span>
 
@@ -2144,10 +1785,9 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                             • {new Date(insp.criadoEm).toLocaleString('pt-BR')}
                           </span>
                         </div>
-                        <span className={`badge ${
-                          insp.resultado === 'APROVADO_TOTAL' ? 'badge-green' :
+                        <span className={`badge ${insp.resultado === 'APROVADO_TOTAL' ? 'badge-green' :
                           insp.resultado === 'APROVADO_COM_RESSALVA' ? 'badge-amber' : 'badge-danger'
-                        }`}>
+                          }`}>
                           {insp.resultado.replace(/_/g, ' ')}
                         </span>
                       </div>
@@ -2500,6 +2140,26 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                       ⚠️ <strong>Entregue com Débito Autorizado:</strong> {entrega.motivoLiberacaoComDebito}
                     </div>
                   )}
+                  {(entrega.assinaturaEntregaBase64 || assinaturaEntradaSalva) && (
+                    <div style={{ marginTop: '12px', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+                      {assinaturaEntradaSalva && (
+                        <div style={{ background: '#fff', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+                          <div style={{ fontSize: '0.68rem', color: '#475569', fontWeight: 700, marginBottom: '4px' }}>
+                            Assinatura Digital (Entrada)
+                          </div>
+                          <img src={assinaturaEntradaSalva} alt="Assinatura de entrada" style={{ height: '54px', display: 'block' }} />
+                        </div>
+                      )}
+                      {entrega.assinaturaEntregaBase64 && (
+                        <div style={{ background: '#fff', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
+                          <div style={{ fontSize: '0.68rem', color: '#047857', fontWeight: 700, marginBottom: '4px' }}>
+                            Assinatura Digital (Retirada / Entrega)
+                          </div>
+                          <img src={entrega.assinaturaEntregaBase64} alt="Assinatura de entrega" style={{ height: '54px', display: 'block' }} />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <form onSubmit={handleRegistrarEntrega} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -2576,15 +2236,22 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                   )}
 
                   <div>
-                    <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Observações de Saída</label>
+                    <label className="input-label">Observações de Saída</label>
                     <input
                       type="text"
                       placeholder="Ex: Pertences conferidos e devolvidos, manual e chave entregues"
                       value={entObs}
                       onChange={(e) => setEntObs(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', background: 'rgba(255,255,255,0.03)', color: 'inherit' }}
+                      className="input-field"
                     />
                   </div>
+
+                  <AssinaturaDigitalPad
+                    titulo={`Assinatura Digital de Retirada / Entrega (${isObjetoBancada ? 'Objeto' : 'Veículo'})`}
+                    subtitulo="O cliente assina na tela confirmando o recebimento e conferência do serviço executado"
+                    onChange={setEntAssinatura}
+                    altura={130}
+                  />
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
                     <button type="submit" disabled={salvandoEnt} className="btn btn-primary" style={{ padding: '10px 20px' }}>
@@ -2639,9 +2306,8 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                       </div>
 
                       <span
-                        className={`badge ${
-                          st.status === 'RECEBIDO' ? 'badge-green' : st.status === 'ENVIADO' ? 'badge-blue' : 'badge-amber'
-                        }`}
+                        className={`badge ${st.status === 'RECEBIDO' ? 'badge-green' : st.status === 'ENVIADO' ? 'badge-blue' : 'badge-amber'
+                          }`}
                       >
                         {st.status}
                       </span>
@@ -2744,9 +2410,8 @@ export const AtendimentoDetalhesModal: React.FC<AtendimentoDetalhesModalProps> =
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontWeight: 700, color: 'var(--accent-amber)' }}>{g.codigoFormatado}</span>
                         <span
-                          className={`badge ${
-                            g.decisao === 'COBERTA_TOTAL' ? 'badge-green' : g.decisao === 'COBERTA_PARCIAL' ? 'badge-amber' : 'badge-red'
-                          }`}
+                          className={`badge ${g.decisao === 'COBERTA_TOTAL' ? 'badge-green' : g.decisao === 'COBERTA_PARCIAL' ? 'badge-amber' : 'badge-red'
+                            }`}
                         >
                           {g.decisao}
                         </span>

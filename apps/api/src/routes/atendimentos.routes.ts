@@ -124,6 +124,7 @@ export async function atendimentosRoutes(app: FastifyInstance) {
       }
 
       const data = parseResult.data;
+      const assinaturaEntradaBase64 = (request.body as any)?.assinaturaEntradaBase64 || null;
 
       // Validar pertença do cliente e veículo à mesma empresa
       const cliente = await prisma.cliente.findFirst({
@@ -173,6 +174,7 @@ export async function atendimentosRoutes(app: FastifyInstance) {
             status: StatusAtendimento.CONFIRMADO,
             queixaPrincipal: data.queixaPrincipal,
             previsaoEntrega: data.previsaoEntrega ? new Date(data.previsaoEntrega) : null,
+            assinaturaEntradaBase64,
           },
         });
 
@@ -220,6 +222,38 @@ export async function atendimentosRoutes(app: FastifyInstance) {
       });
     }
   );
+
+  /**
+   * PATCH /api/atendimentos/:id/assinatura
+   * Salva ou atualiza a assinatura digital do cliente no check-in do atendimento
+   */
+  app.patch('/:id/assinatura', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { id } = request.params as { id: string };
+    const { assinaturaEntradaBase64 } = request.body as { assinaturaEntradaBase64: string };
+
+    if (!assinaturaEntradaBase64) {
+      return reply.status(400).send({ sucesso: false, mensagem: 'Assinatura inválida ou vazia.' });
+    }
+
+    const atend = await prisma.atendimento.findFirst({
+      where: { id, empresaId: tenant.empresaId },
+    });
+    if (!atend) {
+      return reply.status(404).send({ sucesso: false, mensagem: 'Atendimento não encontrado.' });
+    }
+
+    const atualizado = await prisma.atendimento.update({
+      where: { id: atend.id },
+      data: { assinaturaEntradaBase64 },
+    });
+
+    return reply.send({
+      sucesso: true,
+      mensagem: 'Assinatura digital de entrada registrada com sucesso!',
+      dados: { id: atualizado.id, assinaturaEntradaBase64: atualizado.assinaturaEntradaBase64 },
+    });
+  });
 
   /**
    * GET /api/atendimentos/:id

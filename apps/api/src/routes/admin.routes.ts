@@ -54,9 +54,15 @@ export async function adminRoutes(app: FastifyInstance) {
         razaoSocial?: string;
         nomeFantasia?: string;
         telefone?: string;
+        email?: string | null;
+        endereco?: string | null;
+        inscricaoEstadual?: string | null;
         cidade?: string;
         uf?: string;
         logoUrl?: string | null;
+        evolutionApiUrl?: string | null;
+        evolutionApiKey?: string | null;
+        evolutionInstance?: string | null;
       };
 
       const empresaAtual = await prisma.empresa.findUnique({ where: { id: tenant.empresaId } });
@@ -68,9 +74,21 @@ export async function adminRoutes(app: FastifyInstance) {
       if (body.razaoSocial && body.razaoSocial.trim()) dataUpdate.razaoSocial = body.razaoSocial.trim();
       if (body.nomeFantasia !== undefined) dataUpdate.nomeFantasia = body.nomeFantasia.trim() || empresaAtual.razaoSocial;
       if (body.telefone && body.telefone.trim()) dataUpdate.telefone = body.telefone.trim();
+      if (body.email !== undefined) dataUpdate.email = body.email?.trim() || null;
+      if (body.endereco !== undefined) dataUpdate.endereco = body.endereco?.trim() || null;
+      if (body.inscricaoEstadual !== undefined) dataUpdate.inscricaoEstadual = body.inscricaoEstadual?.trim() || null;
       if (body.cidade && body.cidade.trim()) dataUpdate.cidade = body.cidade.trim();
       if (body.uf && body.uf.trim()) dataUpdate.uf = body.uf.trim().toUpperCase().slice(0, 2);
       if (body.logoUrl !== undefined) dataUpdate.logoUrl = body.logoUrl || null;
+      if (body.evolutionApiUrl !== undefined) {
+        dataUpdate.evolutionApiUrl = body.evolutionApiUrl?.trim().replace(/\/+$/, '') || null;
+      }
+      if (body.evolutionApiKey !== undefined) {
+        dataUpdate.evolutionApiKey = body.evolutionApiKey?.trim() || null;
+      }
+      if (body.evolutionInstance !== undefined) {
+        dataUpdate.evolutionInstance = body.evolutionInstance?.trim() || null;
+      }
 
       const atualizada = await prisma.empresa.update({
         where: { id: tenant.empresaId },
@@ -96,6 +114,53 @@ export async function adminRoutes(app: FastifyInstance) {
       });
     }
   );
+
+  /**
+   * GET /api/admin/empresa/evolution/testar
+   * Testa a conexão da oficina com a instância configurada na Evolution API
+   */
+  app.get('/empresa/evolution/testar', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const empresa = await prisma.empresa.findUnique({ where: { id: tenant.empresaId } });
+
+    if (!empresa?.evolutionApiUrl || !empresa?.evolutionApiKey || !empresa?.evolutionInstance) {
+      return reply.status(400).send({
+        sucesso: false,
+        mensagem: 'Preencha e salve a URL, API Key e Instância da Evolution API antes de testar.',
+      });
+    }
+
+    const baseUrl = empresa.evolutionApiUrl.replace(/\/+$/, '');
+    const instance = encodeURIComponent(empresa.evolutionInstance);
+
+    try {
+      const resp = await fetch(`${baseUrl}/instance/connectionState/${instance}`, {
+        method: 'GET',
+        headers: { apikey: empresa.evolutionApiKey },
+        signal: AbortSignal.timeout(8000),
+      });
+      const json: any = await resp.json().catch(() => ({}));
+
+      if (!resp.ok) {
+        return reply.status(400).send({
+          sucesso: false,
+          mensagem: json?.message || `Evolution API respondeu com HTTP ${resp.status}. Verifique URL, instância e API Key.`,
+        });
+      }
+
+      const state = json?.instance?.state || json?.state || 'desconhecido';
+      return reply.send({
+        sucesso: true,
+        mensagem: `Conexão Evolution API OK! Estado da instância "${empresa.evolutionInstance}": ${state}.`,
+        dados: { state, raw: json },
+      });
+    } catch (err: any) {
+      return reply.status(502).send({
+        sucesso: false,
+        mensagem: `Não foi possível alcançar a Evolution API (${err?.message || 'timeout/rede'}).`,
+      });
+    }
+  });
 
   /**
    * GET /api/admin/usuarios
@@ -135,6 +200,7 @@ export async function adminRoutes(app: FastifyInstance) {
         email: v.usuario.email,
         ativo: v.ativo && v.usuario.ativo,
         alcadaDesconto: Number(v.alcadaDesconto),
+        percentualComissao: Number((v as any).percentualComissao || 0),
         perfis: v.perfis.map((vp) => ({
           codigo: vp.perfil.codigo,
           nome: vp.perfil.nome,
@@ -170,6 +236,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
       const { nome, email, senha, perfis } = parseResult.data;
       const alcadaDescontoBody = Number((request.body as any)?.alcadaDesconto ?? 0);
+      const percentualComissaoBody = Number((request.body as any)?.percentualComissao ?? 0);
 
       // Buscar ou criar usuário
       let usuario = await prisma.usuario.findUnique({ where: { email } });
@@ -209,6 +276,7 @@ export async function adminRoutes(app: FastifyInstance) {
           unidadeId: tenant.unidadeId,
           ativo: true,
           alcadaDesconto: Math.max(0, Math.min(100, alcadaDescontoBody)),
+          percentualComissao: Math.max(0, Math.min(100, percentualComissaoBody)),
         },
       });
 
@@ -265,6 +333,7 @@ export async function adminRoutes(app: FastifyInstance) {
         nome?: string;
         ativo?: boolean;
         alcadaDesconto?: number;
+        percentualComissao?: number;
         perfis?: string[];
         novaSenha?: string;
       };
@@ -292,6 +361,9 @@ export async function adminRoutes(app: FastifyInstance) {
         if (body.ativo !== undefined) vincUpdate.ativo = Boolean(body.ativo);
         if (body.alcadaDesconto !== undefined) {
           vincUpdate.alcadaDesconto = Math.max(0, Math.min(100, Number(body.alcadaDesconto) || 0));
+        }
+        if (body.percentualComissao !== undefined) {
+          vincUpdate.percentualComissao = Math.max(0, Math.min(100, Number(body.percentualComissao) || 0));
         }
         if (Object.keys(vincUpdate).length > 0) {
           await tx.vinculoUsuarioEmpresa.update({ where: { id: vinculo.id }, data: vincUpdate });

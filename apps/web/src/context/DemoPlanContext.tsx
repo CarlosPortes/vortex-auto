@@ -29,16 +29,16 @@ const PLANOS_INFO: Record<PlanoSistema, DemoPlanContextData['infoPlano']> = {
     corHex: '#10b981',
     descricao: 'Ideal para a oficina que quer agilidade imediata. Substitui a planilha em 10 minutos com foco em Recepção, OS sem burocracia de estoque e Fechamento com taxas de maquininha embutidas.',
     destaques: [
-      'Recepção ágil: Placa, cliente, odômetro e queixa',
-      'Ordem de Serviço prática com peças e serviços manuais',
-      'Fechamento com PIX e Parcelamento c/ taxa de maquininha',
-      'Zero curva de aprendizado: sem precisar cadastrar estoque prévio',
+      'Recepção ágil: Placa, cliente, odômetro, fotos e assinatura',
+      'Cadastro de Serviços e Cadastro de Peças (sem controle de saldo/estoque)',
+      'Orçamento profissional em PDF + envio via WhatsApp (Evolution API) e E-mail',
+      'Fechamento com PIX, Contas a Pagar, Fluxo de Caixa e Taxa de Maquininha',
     ],
     naoInclui: [
-      'Controle de saldo e almoxarifado de peças',
-      'Importação de XML de NF-e e reposição MRP',
+      'Controle de saldo, posição de estoque e almoxarifado (WMS)',
+      'Compras, importação de XML de NF-e e reposição MRP',
       'Vendas de balcão (PDV)',
-      'Relatórios analíticos de BI e DRE',
+      'Relatórios analíticos de BI e DRE avançado',
     ],
   },
   INTERMEDIARIO: {
@@ -143,10 +143,11 @@ export const DemoPlanProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     if (planoAtivo === 'BASICO') {
-      // Básico vê: Dashboard, Recepção/Kanban, OS sem estoque, Financeiro, Clientes/Veículos, Serviços, Minha Oficina
+      // Básico vê: Dashboard, Recepção/Kanban, OS, Financeiro, Clientes/Veículos, Serviços, Cadastro de Peças (sem controle de estoque) e Minha Oficina
       const permitidas = [
         'ATENDIMENTOS',
         'ORDENS_SERVICO',
+        'ESTOQUE',
         'FINANCEIRO',
         'CLIENTES_VEICULOS',
       ];

@@ -174,21 +174,30 @@ export async function orcamentosRoutes(app: FastifyInstance) {
 
       const proximaVersao = (ultimaVersao?.numeroVersao || 0) + 1;
 
-      // Calcular subtotais com precisão
-      let totalPecas = 0;
-      let totalServicos = 0;
-      let totalDesconto = 0;
+      // Calcular subtotais de Serviços e Peças com descontos por grupo (R$ ou %)
+      const rawBody = (request.body as any) || {};
+      const descontoServicosTipo = rawBody.descontoServicosTipo === 'PERCENTUAL' ? 'PERCENTUAL' : 'VALOR';
+      const descontoServicosValor = Math.max(0, Number(rawBody.descontoServicosValor) || 0);
+      const descontoPecasTipo = rawBody.descontoPecasTipo === 'PERCENTUAL' ? 'PERCENTUAL' : 'VALOR';
+      const descontoPecasValor = Math.max(0, Number(rawBody.descontoPecasValor) || 0);
+      const formaPagamento = rawBody.formaPagamento ? String(rawBody.formaPagamento) : null;
+      const numeroParcelas = Math.max(1, Math.min(24, Number(rawBody.numeroParcelas) || 1));
+      const parcelasPagamento = Array.isArray(rawBody.parcelasPagamento) ? rawBody.parcelasPagamento : null;
+
+      let subtotalPecas = 0;
+      let subtotalServicos = 0;
+      let descontosItens = 0;
 
       const itensPreparados = data.itens.map((it) => {
         const subtotal = it.quantidade * it.valorUnitario;
         const total = Math.max(0, subtotal - it.valorDesconto);
 
         if (it.tipo === 'PECA') {
-          totalPecas += total;
+          subtotalPecas += total;
         } else {
-          totalServicos += total;
+          subtotalServicos += total;
         }
-        totalDesconto += it.valorDesconto;
+        descontosItens += it.valorDesconto;
 
         return {
           empresaId: tenant.empresaId,
@@ -203,7 +212,20 @@ export async function orcamentosRoutes(app: FastifyInstance) {
         };
       });
 
-      const totalFinal = totalPecas + totalServicos;
+      const descServicosReais =
+        descontoServicosTipo === 'PERCENTUAL'
+          ? Math.round(((subtotalServicos * Math.min(100, descontoServicosValor)) / 100) * 100) / 100
+          : Math.min(subtotalServicos, descontoServicosValor);
+
+      const descPecasReais =
+        descontoPecasTipo === 'PERCENTUAL'
+          ? Math.round(((subtotalPecas * Math.min(100, descontoPecasValor)) / 100) * 100) / 100
+          : Math.min(subtotalPecas, descontoPecasValor);
+
+      const totalServicos = Math.max(0, Math.round((subtotalServicos - descServicosReais) * 100) / 100);
+      const totalPecas = Math.max(0, Math.round((subtotalPecas - descPecasReais) * 100) / 100);
+      const totalDesconto = Math.round((descontosItens + descServicosReais + descPecasReais) * 100) / 100;
+      const totalFinal = Math.round((totalPecas + totalServicos) * 100) / 100;
 
       const versaoCriada = await prisma.$transaction(async (tx) => {
         const versao = await tx.versaoOrcamento.create({
@@ -214,6 +236,13 @@ export async function orcamentosRoutes(app: FastifyInstance) {
             status: StatusVersaoOrcamento.RASCUNHO,
             validadeDias: data.validadeDias,
             observacoesComerciais: data.observacoesComerciais || null,
+            descontoServicosTipo,
+            descontoServicosValor,
+            descontoPecasTipo,
+            descontoPecasValor,
+            formaPagamento,
+            numeroParcelas,
+            parcelasPagamento: parcelasPagamento ?? undefined,
             valorTotalPecas: totalPecas,
             valorTotalServicos: totalServicos,
             valorDescontoGeral: totalDesconto,
@@ -287,6 +316,154 @@ export async function orcamentosRoutes(app: FastifyInstance) {
     return reply.send({
       sucesso: true,
       dados: orcamento ? orcamento.versoes : [],
+    });
+  });
+
+  /**
+   * POST /api/orcamentos/versoes/:versaoId/enviar-whatsapp
+   * Envia o orçamento diretamente via Evolution API (quando configurada na oficina) ou retorna fallback link wa.me
+   */
+  app.post('/orcamentos/versoes/:versaoId/enviar-whatsapp', async (request: FastifyRequest, reply: FastifyReply) => {
+    const tenant = request.tenant!;
+    const { versaoId } = request.params as { versaoId: string };
+    const { telefoneDestino, mensagem, pdfBase64, nomeArquivoPdf } = (request.body as {
+      telefoneDestino?: string;
+      mensagem?: string;
+      pdfBase64?: string;
+      nomeArquivoPdf?: string;
+    }) || {};
+
+    const [empresa, versao] = await Promise.all([
+      prisma.empresa.findUnique({ where: { id: tenant.empresaId } }),
+      prisma.versaoOrcamento.findFirst({
+        where: { id: versaoId, empresaId: tenant.empresaId },
+        include: {
+          itens: { orderBy: { criadoEm: 'asc' } },
+          orcamento: {
+            include: {
+              atendimento: {
+                include: { cliente: true, veiculo: true },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    if (!versao) {
+      return reply.status(404).send({ sucesso: false, mensagem: 'Versão do orçamento não encontrada.' });
+    }
+
+    const cliente = versao.orcamento.atendimento.cliente;
+    const rawPhone = (telefoneDestino || cliente.telefone || '').replace(/\D/g, '');
+    const numeroWhats = rawPhone.length >= 10 && !rawPhone.startsWith('55') ? `55${rawPhone}` : rawPhone;
+
+    if (!numeroWhats) {
+      return reply.status(400).send({
+        sucesso: false,
+        mensagem: 'Cliente não possui telefone/WhatsApp cadastrado.',
+      });
+    }
+
+    const textoEnvio = mensagem || `Orçamento #${versao.numeroVersao} - ${versao.orcamento.atendimento.codigoFormatado}`;
+
+    // Se a oficina configurou a Evolution API, dispara direto pelo servidor
+    if (empresa?.evolutionApiUrl && empresa?.evolutionApiKey && empresa?.evolutionInstance) {
+      const baseUrl = empresa.evolutionApiUrl.replace(/\/+$/, '');
+      const instance = encodeURIComponent(empresa.evolutionInstance);
+
+      try {
+        const respText = await fetch(`${baseUrl}/message/sendText/${instance}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: empresa.evolutionApiKey,
+          },
+          body: JSON.stringify({
+            number: numeroWhats,
+            text: textoEnvio,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (!respText.ok) {
+          const errJson: any = await respText.json().catch(() => ({}));
+          return reply.status(502).send({
+            sucesso: false,
+            usarLinkFallback: true,
+            whatsappUrl: `https://wa.me/${numeroWhats}?text=${encodeURIComponent(textoEnvio)}`,
+            mensagem: `Falha ao enviar pela Evolution API (${errJson?.message || `HTTP ${respText.status}`}). Abrindo WhatsApp Web como alternativa.`,
+          });
+        }
+
+        // Opcionalmente envia PDF em anexo via Evolution API se fornecido
+        if (pdfBase64) {
+          await fetch(`${baseUrl}/message/sendMedia/${instance}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: empresa.evolutionApiKey,
+            },
+            body: JSON.stringify({
+              number: numeroWhats,
+              mediatype: 'document',
+              mimetype: 'application/pdf',
+              fileName: nomeArquivoPdf || `Orcamento_${versao.orcamento.atendimento.codigoFormatado}_v${versao.numeroVersao}.pdf`,
+              media: pdfBase64.replace(/^data:application\/pdf;base64,/, ''),
+            }),
+            signal: AbortSignal.timeout(15000),
+          }).catch(() => {});
+        }
+
+        // Marcar versão RASCUNHO como APRESENTADA automaticamente
+        if (versao.status === StatusVersaoOrcamento.RASCUNHO) {
+          await prisma.$transaction([
+            prisma.versaoOrcamento.update({
+              where: { id: versao.id },
+              data: { status: StatusVersaoOrcamento.APRESENTADA, apresentadaEm: new Date() },
+            }),
+            prisma.atendimento.update({
+              where: { id: versao.orcamento.atendimentoId },
+              data: { status: StatusAtendimento.AGUARDANDO_APROVACAO },
+            }),
+          ]);
+        }
+
+        return reply.send({
+          sucesso: true,
+          enviadoViaEvolution: true,
+          mensagem: `Orçamento enviado com sucesso pelo WhatsApp (Evolution API) para ${cliente.nomeRazao}!`,
+        });
+      } catch (err: any) {
+        return reply.status(502).send({
+          sucesso: false,
+          usarLinkFallback: true,
+          whatsappUrl: `https://wa.me/${numeroWhats}?text=${encodeURIComponent(textoEnvio)}`,
+          mensagem: `Sem resposta da Evolution API (${err?.message || 'timeout'}). Abrindo WhatsApp Web como alternativa.`,
+        });
+      }
+    }
+
+    // Sem Evolution API configurada: devolve link wa.me pronto e marca RASCUNHO como APRESENTADA
+    if (versao.status === StatusVersaoOrcamento.RASCUNHO) {
+      await prisma.$transaction([
+        prisma.versaoOrcamento.update({
+          where: { id: versao.id },
+          data: { status: StatusVersaoOrcamento.APRESENTADA, apresentadaEm: new Date() },
+        }),
+        prisma.atendimento.update({
+          where: { id: versao.orcamento.atendimentoId },
+          data: { status: StatusAtendimento.AGUARDANDO_APROVACAO },
+        }),
+      ]);
+    }
+
+    return reply.send({
+      sucesso: true,
+      enviadoViaEvolution: false,
+      usarLinkFallback: true,
+      whatsappUrl: `https://wa.me/${numeroWhats}?text=${encodeURIComponent(textoEnvio)}`,
+      mensagem: 'Evolution API não configurada nesta oficina — abrindo WhatsApp Web com o orçamento formatado.',
     });
   });
 

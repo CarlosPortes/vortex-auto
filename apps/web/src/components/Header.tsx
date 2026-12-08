@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wrench, Building2, User, LogOut, ShieldCheck, Crown, Settings } from 'lucide-react';
+import { Wrench, Building2, User, LogOut, ShieldCheck, Crown, Settings, Keyboard } from 'lucide-react';
 import { UserTenantContext } from '../types';
 import { ThemeSelector } from './ThemeSelector';
 
@@ -8,6 +8,7 @@ interface HeaderProps {
   onLogout: () => void;
   onAbrirGestaoOficinas?: () => void;
   onAbrirMinhaOficina?: () => void;
+  onAbrirAtalhos?: () => void;
   onIrInicio?: () => void;
 }
 
@@ -16,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   onAbrirGestaoOficinas,
   onAbrirMinhaOficina,
+  onAbrirAtalhos,
   onIrInicio,
 }) => {
   return (
@@ -92,6 +94,17 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Tenant Context Indicator + Theme Selector */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        {context && onAbrirAtalhos && (
+          <button
+            type="button"
+            onClick={onAbrirAtalhos}
+            className="btn btn-secondary"
+            title="Ver lista de teclas de atalho (F1)"
+            style={{ padding: '7px 11px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Keyboard size={14} color="var(--primary)" /> Atalhos (F1)
+          </button>
+        )}
         <ThemeSelector />
 
         {context && (

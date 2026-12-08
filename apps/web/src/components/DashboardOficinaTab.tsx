@@ -41,6 +41,8 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
   const [totalClientes, setTotalClientes] = useState(0);
   const [totalServicos, setTotalServicos] = useState(0);
   const [totalProdutos, setTotalProdutos] = useState(0);
+  const [saldoCaixaReal, setSaldoCaixaReal] = useState<number | null>(null);
+  const [totalAPagar, setTotalAPagar] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [showNovoAtendimento, setShowNovoAtendimento] = useState(false);
 
@@ -52,20 +54,22 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
       apiRequest<Cobranca[]>('/cobrancas'),
       apiRequest<any[]>('/clientes'),
       apiRequest<any[]>('/os/catalogo-servicos'),
+      apiRequest<any>('/financeiro/fluxo-caixa'),
+      apiRequest<any[]>('/produtos'),
     ];
 
-    if (planoAtivo !== 'BASICO') {
-      promises.push(apiRequest<any[]>('/produtos'));
-    }
-
     const resultados = await Promise.all(promises);
-    const [resAtend, resOS, resCob, resCli, resSrv, resProd] = resultados;
+    const [resAtend, resOS, resCob, resCli, resSrv, resFluxo, resProd] = resultados;
 
     if (resAtend?.sucesso && Array.isArray(resAtend.dados)) setAtendimentos(resAtend.dados);
     if (resOS?.sucesso && Array.isArray(resOS.dados)) setOrdens(resOS.dados);
     if (resCob?.sucesso && Array.isArray(resCob.dados)) setCobrancas(resCob.dados);
     if (resCli?.sucesso && Array.isArray(resCli.dados)) setTotalClientes(resCli.dados.length);
     if (resSrv?.sucesso && Array.isArray(resSrv.dados)) setTotalServicos(resSrv.dados.length);
+    if (resFluxo?.sucesso && resFluxo.dados?.resumo) {
+      setSaldoCaixaReal(Number(resFluxo.dados.resumo.saldoCaixaReal || 0));
+      setTotalAPagar(Number(resFluxo.dados.resumo.totalAPagar || 0));
+    }
     if (resProd?.sucesso && Array.isArray(resProd.dados)) setTotalProdutos(resProd.dados.length);
 
     setLoading(false);
@@ -237,48 +241,48 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
             </div>
           </button>
 
-          {/* Estoque (Somente se o pacote incluir Estoque: Intermediário ou Avançado) */}
-          {planoAtivo !== 'BASICO' && (
-            <button
-              type="button"
-              onClick={() => onNavegarAba('ESTOQUE')}
+          {/* Peças (Cadastro simples no Básico; Controle completo de Estoque no Intermediário/Avançado) */}
+          <button
+            type="button"
+            onClick={() => onNavegarAba('ESTOQUE')}
+            style={{
+              textAlign: 'left',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '12px 14px',
+              cursor: 'pointer',
+              color: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              transition: 'all 0.15s',
+            }}
+          >
+            <div
               style={{
-                textAlign: 'left',
-                background: 'var(--bg-subtle)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '12px 14px',
-                cursor: 'pointer',
-                color: 'inherit',
+                width: '38px',
+                height: '38px',
+                borderRadius: '9px',
+                background: 'rgba(16, 185, 129, 0.15)',
+                color: 'var(--accent-green)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '12px',
-                transition: 'all 0.15s',
+                justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
-              <div
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '9px',
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: 'var(--accent-green)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Package size={19} />
+              <Package size={19} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                {planoAtivo === 'BASICO' ? 'Cadastro de Peças (F8)' : 'Estoque & Peças (F8)'}
               </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Estoque & Peças</div>
-                <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
-                  {totalProdutos} item(ns) no almoxarifado
-                </div>
+              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '1px' }}>
+                {totalProdutos} {planoAtivo === 'BASICO' ? 'peça(s) cadastrada(s)' : 'item(ns) no almoxarifado'}
               </div>
-            </button>
-          )}
+            </div>
+          </button>
 
           {/* Dados da Oficina & Usuários/Permissões (mediante perfil de acesso) */}
           {podeGerenciarOficina && (
@@ -536,12 +540,17 @@ export const DashboardOficinaTab: React.FC<DashboardOficinaTabProps> = ({
             <DollarSign size={24} />
           </div>
           <div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Caixa Recebido</div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--accent-green)', lineHeight: 1.2 }}>
-              {formatBRL(totalRecebido)}
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Saldo Líquido de Caixa</div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: (saldoCaixaReal ?? totalRecebido) >= 0 ? 'var(--accent-green)' : '#ef4444', lineHeight: 1.2 }}>
+              {formatBRL(saldoCaixaReal ?? totalRecebido)}
             </div>
-            <div style={{ fontSize: '0.74rem', color: totalAReceber > 0 ? 'var(--accent-amber)' : 'var(--text-dim)', marginTop: '2px', fontWeight: totalAReceber > 0 ? 600 : 400 }}>
-              A receber: {formatBRL(totalAReceber)}
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+              A receber: <strong style={{ color: totalAReceber > 0 ? 'var(--accent-amber)' : 'inherit' }}>{formatBRL(totalAReceber)}</strong>
+              {totalAPagar > 0 && (
+                <>
+                  {' '}• A pagar: <strong style={{ color: '#ef4444' }}>{formatBRL(totalAPagar)}</strong>
+                </>
+              )}
             </div>
           </div>
         </div>

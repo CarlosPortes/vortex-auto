@@ -19,8 +19,11 @@ import {
   LayoutDashboard,
   BookOpen,
   Building2,
+  Keyboard,
+  X,
 } from 'lucide-react';
 import { Header } from './components/Header';
+import { NovoAtendimentoModal } from './components/NovoAtendimentoModal';
 import { DemoPlanBar } from './components/DemoPlanBar';
 import { DashboardOficinaTab } from './components/DashboardOficinaTab';
 import { MinhaOficinaTab } from './components/MinhaOficinaTab';
@@ -66,8 +69,48 @@ const AppContent: React.FC = () => {
 
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [auditorias, setAuditorias] = useState<RegistroAuditoria[]>([]);
+  const [modalAtalhos, setModalAtalhos] = useState(false);
+  const [modalNovoAtendGlobal, setModalNovoAtendGlobal] = useState(false);
+  const [refreshAtendKey, setRefreshAtendKey] = useState(0);
 
   const { planoAtivo, isAbaPermitida, infoPlano, sincronizarComSessao } = useDemoPlan();
+
+  // Motor Global de Teclas de Atalho (F1..F10 + ESC)
+  useEffect(() => {
+    if (!context) return;
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setModalAtalhos((prev) => !prev);
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        setModalNovoAtendGlobal(true);
+      } else if (e.key === 'F6' && isAbaPermitida('CLIENTES_VEICULOS')) {
+        e.preventDefault();
+        setModalAtalhos(false);
+        setAbaAtiva('CLIENTES_VEICULOS');
+      } else if (e.key === 'F7') {
+        e.preventDefault();
+        setModalAtalhos(false);
+        setAbaAtiva('CATALOGO_SERVICOS');
+      } else if (e.key === 'F8' && isAbaPermitida('ESTOQUE')) {
+        e.preventDefault();
+        setModalAtalhos(false);
+        setAbaAtiva('ESTOQUE');
+      } else if (e.key === 'F9' && isAbaPermitida('FINANCEIRO')) {
+        e.preventDefault();
+        setModalAtalhos(false);
+        setAbaAtiva('FINANCEIRO');
+      } else if (e.key === 'Escape') {
+        if (modalAtalhos) setModalAtalhos(false);
+        else if (modalNovoAtendGlobal) setModalNovoAtendGlobal(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [context, planoAtivo, modalAtalhos, modalNovoAtendGlobal]);
 
   // Quando o plano mudar, se a aba ativa não for suportada no plano atual, volta para DASHBOARD
   useEffect(() => {
@@ -156,6 +199,7 @@ const AppContent: React.FC = () => {
         context={context}
         onLogout={handleLogout}
         onIrInicio={() => setAbaAtiva('DASHBOARD')}
+        onAbrirAtalhos={() => setModalAtalhos(true)}
         onAbrirGestaoOficinas={isSuperAdmin ? () => setAbaAtiva('SUPER_ADMIN_OFICINAS') : undefined}
         onAbrirMinhaOficina={podeGerenciarOficina ? () => setAbaAtiva('MINHA_OFICINA') : undefined}
       />
@@ -273,25 +317,28 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('FINANCEIRO')}
               className={`btn ${abaAtiva === 'FINANCEIRO' ? 'btn-primary' : 'btn-secondary'}`}
+              title="Atalho: F9"
             >
-              <DollarSign size={16} /> Financeiro & Cobranças
+              <DollarSign size={16} /> Financeiro <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F9)</span>
             </button>
           )}
 
-          {/* Cadastros de Fácil Localização: Serviços, Clientes+Veículos e Estoque (conforme pacote) */}
+          {/* Cadastros de Fácil Localização: Serviços, Clientes+Veículos e Peças (em todos os planos!) */}
           <button
             onClick={() => setAbaAtiva('CATALOGO_SERVICOS')}
             className={`btn ${abaAtiva === 'CATALOGO_SERVICOS' ? 'btn-primary' : 'btn-secondary'}`}
+            title="Atalho: F7"
           >
-            <BookOpen size={16} /> Serviços
+            <BookOpen size={16} /> Serviços <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F7)</span>
           </button>
 
           {isAbaPermitida('CLIENTES_VEICULOS') && (
             <button
               onClick={() => setAbaAtiva('CLIENTES_VEICULOS')}
               className={`btn ${abaAtiva === 'CLIENTES_VEICULOS' ? 'btn-primary' : 'btn-secondary'}`}
+              title="Atalho: F6"
             >
-              <Car size={16} /> Clientes & Veículos
+              <Car size={16} /> Clientes & Veículos <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F6)</span>
             </button>
           )}
 
@@ -299,8 +346,10 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('ESTOQUE')}
               className={`btn ${abaAtiva === 'ESTOQUE' ? 'btn-primary' : 'btn-secondary'}`}
+              title="Atalho: F8"
             >
-              <Package size={16} /> Estoque & Peças
+              <Package size={16} /> {planoAtivo === 'BASICO' ? 'Peças' : 'Estoque & Peças'}{' '}
+              <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F8)</span>
             </button>
           )}
 
@@ -417,7 +466,7 @@ const AppContent: React.FC = () => {
         )}
 
         {abaAtiva === 'ATENDIMENTOS' && (
-          <AtendimentosTab onIrParaClientes={() => setAbaAtiva('CLIENTES_VEICULOS')} />
+          <AtendimentosTab key={refreshAtendKey} onIrParaClientes={() => setAbaAtiva('CLIENTES_VEICULOS')} />
         )}
 
         {abaAtiva === 'ORDENS_SERVICO' && <OrdensServicoTab />}
@@ -465,6 +514,101 @@ const AppContent: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* Atalho F2: Modal Global de Novo Atendimento */}
+      {modalNovoAtendGlobal && (
+        <NovoAtendimentoModal
+          onClose={() => setModalNovoAtendGlobal(false)}
+          onSuccess={() => {
+            setModalNovoAtendGlobal(false);
+            setRefreshAtendKey((k) => k + 1);
+            setAbaAtiva('ATENDIMENTOS');
+          }}
+        />
+      )}
+
+      {/* Atalho F1: Modal Guia Rápido de Teclas de Atalho */}
+      {modalAtalhos && (
+        <div
+          onClick={() => setModalAtalhos(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1600,
+            padding: '16px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel"
+            style={{ width: '100%', maxWidth: '560px', padding: '24px', background: 'var(--bg-surface)' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3 style={{ fontSize: '1.12rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Keyboard size={20} color="var(--primary)" /> Teclas de Atalho do Vortex Auto
+              </h3>
+              <button type="button" onClick={() => setModalAtalhos(false)} className="btn btn-secondary" style={{ padding: '4px 8px' }}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.84rem' }}>
+              {[
+                { tecla: 'F1', desc: 'Abrir / fechar este guia rápido de atalhos' },
+                { tecla: 'F2', desc: 'Abrir Novo Atendimento (Recepção) de qualquer tela' },
+                { tecla: 'F3', desc: 'No Orçamento: abrir busca rápida da Tabela de Serviços' },
+                { tecla: 'F4', desc: 'No Orçamento: abrir busca rápida do Cadastro de Peças' },
+                { tecla: 'F6', desc: 'Acessar cadastro de Clientes & Veículos' },
+                { tecla: 'F7', desc: 'Acessar cadastro de Serviços' },
+                { tecla: 'F8', desc: planoAtivo === 'BASICO' ? 'Acessar cadastro de Peças' : 'Acessar Estoque & Peças' },
+                { tecla: 'F9', desc: 'Acessar módulo Financeiro (Receber, Pagar, Caixa e Comissões)' },
+                { tecla: 'F10', desc: 'No Orçamento: salvar a versão do orçamento' },
+                { tecla: 'ESC', desc: 'Fechar janela ou busca rápida aberta' },
+              ].map((item) => (
+                <div
+                  key={item.tecla}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '8px 12px',
+                    borderRadius: '6px',
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <span style={{ color: 'var(--text-main)' }}>{item.desc}</span>
+                  <kbd
+                    style={{
+                      background: 'var(--primary-glow)',
+                      color: 'var(--primary)',
+                      border: '1px solid var(--primary)',
+                      borderRadius: '6px',
+                      padding: '2px 10px',
+                      fontWeight: 800,
+                      fontFamily: 'monospace',
+                      fontSize: '0.8rem',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {item.tecla}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+
+            <p style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '12px' }}>
+              * As teclas <strong>F5</strong> (Recarregar) e <strong>F11</strong> (Tela cheia) do navegador foram preservadas normalmente.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

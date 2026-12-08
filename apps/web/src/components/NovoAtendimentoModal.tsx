@@ -12,10 +12,13 @@ import {
   Camera,
   UploadCloud,
   Plus,
+  Search,
+  Sparkles,
 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { Cliente, Veiculo, ServicoCatalogo } from '../types';
 import { obterCatalogoServicos, salvarCatalogoServicos } from './CatalogoServicosModal';
+import { AssinaturaDigitalPad } from './AssinaturaDigitalPad';
 
 interface NovoAtendimentoModalProps {
   onClose: () => void;
@@ -61,6 +64,21 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
   const [novoVeiAno, setNovoVeiAno] = useState(2022);
   const [novoVeiCor, setNovoVeiCor] = useState('Prata');
   const [salvandoNovoVei, setSalvandoNovoVei] = useState(false);
+
+  // Busca rápida de placa + Preenchimento Tabela FIPE
+  const [buscaPlaca, setBuscaPlaca] = useState('');
+  const [consultandoPlaca, setConsultandoPlaca] = useState(false);
+  const [statusPlacaMsg, setStatusPlacaMsg] = useState<string | null>(null);
+  const [fipeTipo, setFipeTipo] = useState<'carros' | 'motos' | 'caminhoes'>('carros');
+  const [fipeMarcas, setFipeMarcas] = useState<Array<{ codigo: string; nome: string }>>([]);
+  const [fipeModelos, setFipeModelos] = useState<Array<{ codigo: number; nome: string }>>([]);
+  const [fipeAnos, setFipeAnos] = useState<Array<{ codigo: string; nome: string }>>([]);
+  const [fipeMarcaId, setFipeMarcaId] = useState('');
+  const [fipeModeloId, setFipeModeloId] = useState('');
+  const [carregandoFipe, setCarregandoFipe] = useState(false);
+
+  // Assinatura digital do cliente no check-in
+  const [assinaturaEntrada, setAssinaturaEntrada] = useState<string | null>(null);
 
   // Fotos de Entrada / Vistoria (Disponível em todos os planos — salvo diretamente no PostgreSQL)
   const [fotosVistoria, setFotosVistoria] = useState<{ id: string; label: string; url: string }[]>([]);
@@ -170,6 +188,94 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
     }
   };
 
+  const carregarMarcasFipe = async (tipo: 'carros' | 'motos' | 'caminhoes') => {
+    setCarregandoFipe(true);
+    setFipeMarcas([]);
+    setFipeModelos([]);
+    setFipeAnos([]);
+    setFipeMarcaId('');
+    setFipeModeloId('');
+    const res = await apiRequest<Array<{ codigo: string; nome: string }>>(`/veiculos/fipe/${tipo}/marcas`);
+    if (res.sucesso && Array.isArray(res.dados)) {
+      setFipeMarcas(res.dados);
+    }
+    setCarregandoFipe(false);
+  };
+
+  const handleSelecionarMarcaFipe = async (marcaId: string) => {
+    setFipeMarcaId(marcaId);
+    setFipeModelos([]);
+    setFipeAnos([]);
+    setFipeModeloId('');
+    const marca = fipeMarcas.find((m) => m.codigo === marcaId);
+    if (marca) setNovoVeiMarca(marca.nome);
+    if (!marcaId) return;
+
+    setCarregandoFipe(true);
+    const res = await apiRequest<Array<{ codigo: number; nome: string }>>(
+      `/veiculos/fipe/${fipeTipo}/marcas/${marcaId}/modelos`
+    );
+    if (res.sucesso && Array.isArray(res.dados)) {
+      setFipeModelos(res.dados);
+    }
+    setCarregandoFipe(false);
+  };
+
+  const handleSelecionarModeloFipe = async (modeloId: string) => {
+    setFipeModeloId(modeloId);
+    setFipeAnos([]);
+    const modelo = fipeModelos.find((m) => String(m.codigo) === modeloId);
+    if (modelo) setNovoVeiModelo(modelo.nome);
+    if (!modeloId || !fipeMarcaId) return;
+
+    setCarregandoFipe(true);
+    const res = await apiRequest<Array<{ codigo: string; nome: string }>>(
+      `/veiculos/fipe/${fipeTipo}/marcas/${fipeMarcaId}/modelos/${modeloId}/anos`
+    );
+    if (res.sucesso && Array.isArray(res.dados)) {
+      setFipeAnos(res.dados);
+    }
+    setCarregandoFipe(false);
+  };
+
+  const handleConsultarPlaca = async () => {
+    const limpa = buscaPlaca.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (limpa.length < 7) {
+      setStatusPlacaMsg('Digite os 7 caracteres da placa (ex: BRA2E19 ou ABC1234).');
+      return;
+    }
+    setConsultandoPlaca(true);
+    setStatusPlacaMsg(null);
+    const res = await apiRequest<any>(`/veiculos/consultar-placa/${limpa}`);
+    setConsultandoPlaca(false);
+
+    if (res.sucesso && (res as any).encontradoLocal && res.dados) {
+      const v = res.dados;
+      setVeiculoId(v.id);
+      if (v.proprietario?.id) {
+        setClienteId(v.proprietario.id);
+      }
+      if (v.ultimaQuilometragem > 0 && quilometragem === 0) {
+        setQuilometragem(v.ultimaQuilometragem);
+      }
+      setStatusPlacaMsg(
+        `✅ Veículo encontrado: ${v.marca} ${v.modelo} (${v.placa})${v.proprietario ? ` — Cliente: ${v.proprietario.nomeRazao}` : ''}.`
+      );
+    } else {
+      const padrao = (res as any).padraoPlaca;
+      if (padrao === 'INVALIDO') {
+        setStatusPlacaMsg('⚠️ Formato de placa inválido. Use padrão antigo (ABC1234) ou Mercosul (ABC1D23).');
+      } else {
+        setStatusPlacaMsg(`Placa ${limpa} (${padrao}) não cadastrada ainda. Clique em "+ Novo Veículo" para cadastrar com Tabela FIPE.`);
+        setNovoVeiPlaca(limpa);
+        if (clienteId) {
+          setShowModalNovoVeiculo(true);
+          carregarMarcasFipe(fipeTipo);
+        }
+      }
+    }
+  };
+
   const handleCriarVeiculoRapido = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!novoVeiPlaca.trim() || !novoVeiModelo.trim()) return;
@@ -275,6 +381,7 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
         temMacaco: modalidadeObjeto === 'BANCADA' ? false : temMacaco,
         temChaveRoda: modalidadeObjeto === 'BANCADA' ? false : temChaveRoda,
         temManualChaveReserva: modalidadeObjeto === 'BANCADA' ? false : temManualChaveReserva,
+        assinaturaEntradaBase64: assinaturaEntrada || undefined,
       }),
     });
 
@@ -472,6 +579,55 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
               </button>
             </div>
 
+            {/* Busca Rápida por Placa (Auto-preenchimento de Cliente, Veículo e Última KM) */}
+            {modalidadeObjeto === 'VEICULO' && (
+              <div
+                style={{
+                  background: 'rgba(14, 165, 233, 0.06)',
+                  border: '1px solid rgba(14, 165, 233, 0.25)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '10px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Search size={15} color="var(--primary)" />
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary)' }}>
+                    Consulta Rápida por Placa:
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={buscaPlaca}
+                    onChange={(e) => setBuscaPlaca(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleConsultarPlaca();
+                      }
+                    }}
+                    placeholder="Ex: BRA2E19"
+                    className="input-field"
+                    style={{ width: '150px', padding: '5px 10px', fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={consultandoPlaca}
+                    onClick={handleConsultarPlaca}
+                    className="btn btn-secondary"
+                    style={{ padding: '5px 12px', fontSize: '0.76rem' }}
+                  >
+                    {consultandoPlaca ? 'Buscando...' : 'Buscar / Validar'}
+                  </button>
+                </div>
+                {statusPlacaMsg && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-main)' }}>{statusPlacaMsg}</div>
+                )}
+              </div>
+            )}
+
             {/* Seleção de Cliente e Veículo/Ferramenta com Ações Rápidas */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div>
@@ -527,6 +683,9 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
                           return;
                         }
                         setShowModalNovoVeiculo(true);
+                        if (fipeMarcas.length === 0) {
+                          carregarMarcasFipe(fipeTipo);
+                        }
                       }}
                       style={{
                         background: 'none',
@@ -905,6 +1064,14 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
             </div>
 
 
+            {/* Assinatura Digital do Cliente no Check-in (Opcional) */}
+            <AssinaturaDigitalPad
+              titulo="Assinatura Digital de Entrada / Check-in (Opcional)"
+              subtitulo="Coleta assinatura do cliente no celular, tablet ou computador confirmando entrada, pertences e fotos"
+              onChange={setAssinaturaEntrada}
+              altura={120}
+            />
+
             {/* Botões */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '14px' }}>
               <button type="button" onClick={onClose} className="btn btn-secondary">
@@ -1077,6 +1244,98 @@ export const NovoAtendimentoModal: React.FC<NovoAtendimentoModalProps> = ({ onCl
             </div>
 
             <form onSubmit={handleCriarVeiculoRapido} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Preenchimento Inteligente pela Tabela FIPE Oficial */}
+              <div
+                style={{
+                  background: 'rgba(14, 165, 233, 0.06)',
+                  border: '1px solid rgba(14, 165, 233, 0.25)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <Sparkles size={13} /> Preenchimento Rápido Tabela FIPE
+                  </span>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    {(['carros', 'motos', 'caminhoes'] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setFipeTipo(t);
+                          carregarMarcasFipe(t);
+                        }}
+                        className={`btn ${fipeTipo === t ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '2px 8px', fontSize: '0.68rem', textTransform: 'capitalize' }}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {fipeMarcas.length > 0 ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                    <select
+                      value={fipeMarcaId}
+                      onChange={(e) => handleSelecionarMarcaFipe(e.target.value)}
+                      className="input-field"
+                      style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                    >
+                      <option value="">1. Marca FIPE...</option>
+                      {fipeMarcas.map((m) => (
+                        <option key={m.codigo} value={m.codigo}>
+                          {m.nome}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={fipeModeloId}
+                      disabled={fipeModelos.length === 0}
+                      onChange={(e) => handleSelecionarModeloFipe(e.target.value)}
+                      className="input-field"
+                      style={{ padding: '5px 8px', fontSize: '0.74rem' }}
+                    >
+                      <option value="">2. Modelo FIPE...</option>
+                      {fipeModelos.map((m) => (
+                        <option key={m.codigo} value={String(m.codigo)}>
+                          {m.nome}
+                        </option>
+                      ))}
+                    </select>
+
+                    {fipeAnos.length > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          const anoStr = e.target.value;
+                          const match = anoStr.match(/^(\d{4})/);
+                          if (match) setNovoVeiAno(Number(match[1]));
+                        }}
+                        className="input-field"
+                        style={{ gridColumn: 'span 2', padding: '5px 8px', fontSize: '0.74rem' }}
+                      >
+                        <option value="">3. Selecionar Ano/Versão FIPE...</option>
+                        {fipeAnos.map((a) => (
+                          <option key={a.codigo} value={a.codigo}>
+                            {a.nome}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    {carregandoFipe ? 'Consultando Tabela FIPE...' : 'Preencha manualmente abaixo ou clique em Carros/Motos/Caminhões acima.'}
+                  </div>
+                )}
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label className="input-label">Placa *</label>
