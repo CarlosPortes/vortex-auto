@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wrench, Building2, User, LogOut, ShieldCheck, Crown, Settings, Keyboard } from 'lucide-react';
+import { Wrench, Building2, User, LogOut, Crown, Settings, Keyboard } from 'lucide-react';
 import { UserTenantContext } from '../types';
 import { ThemeSelector } from './ThemeSelector';
 
@@ -8,6 +8,7 @@ interface HeaderProps {
   onLogout: () => void;
   onAbrirGestaoOficinas?: () => void;
   onAbrirMinhaOficina?: () => void;
+  minhaOficinaAtiva?: boolean;
   onAbrirAtalhos?: () => void;
   onIrInicio?: () => void;
 }
@@ -17,15 +18,19 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   onAbrirGestaoOficinas,
   onAbrirMinhaOficina,
+  minhaOficinaAtiva = false,
   onAbrirAtalhos,
   onIrInicio,
 }) => {
+  const isOficinaComum = Boolean(context && !context.superAdmin);
+  const perfilPrincipal = context?.perfis?.[0]?.replace(/_/g, ' ') || '';
+
   return (
     <header
       className="glass-panel"
       style={{
-        margin: '16px 24px',
-        padding: '14px 24px',
+        margin: isOficinaComum ? '12px 24px 10px 24px' : '16px 24px',
+        padding: isOficinaComum ? '10px 20px' : '14px 24px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -41,41 +46,48 @@ export const Header: React.FC<HeaderProps> = ({
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '14px',
+          gap: '12px',
           cursor: onIrInicio ? 'pointer' : 'default',
         }}
       >
-        {context && !context.superAdmin && context.logoUrl ? (
+        {isOficinaComum && context?.logoUrl ? (
           <img
             src={context.logoUrl}
             alt={context.razaoSocialEmpresa}
             style={{
-              width: '44px',
-              height: '44px',
-              borderRadius: '12px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
               objectFit: 'cover',
-              border: '2px solid var(--primary)',
+              border: '1.5px solid var(--primary)',
             }}
           />
         ) : (
           <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
+            width: isOficinaComum ? '36px' : '42px',
+            height: isOficinaComum ? '36px' : '42px',
+            borderRadius: '10px',
             background: 'linear-gradient(135deg, var(--primary), #2563eb)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 20px var(--primary-glow)'
+            boxShadow: '0 0 18px var(--primary-glow)'
           }}>
-            <Wrench size={22} color="#ffffff" />
+            <Wrench size={isOficinaComum ? 18 : 22} color="#ffffff" />
           </div>
         )}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-heading)', letterSpacing: '-0.03em' }}>
-              {context && !context.superAdmin ? (
-                context.razaoSocialEmpresa
+            <span
+              style={{
+                fontSize: isOficinaComum ? '1.12rem' : '1.3rem',
+                fontWeight: 800,
+                fontFamily: 'var(--font-heading)',
+                letterSpacing: '-0.02em',
+              }}
+            >
+              {isOficinaComum ? (
+                context?.razaoSocialEmpresa
               ) : (
                 <>
                   VORTEX <span style={{ color: 'var(--primary)' }}>AUTO</span>
@@ -84,28 +96,30 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
             {context?.superAdmin && <span className="badge badge-blue">SuperAdmin</span>}
           </div>
-          <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
-            {context && !context.superAdmin
-              ? 'Gestão de Oficina • Vortex Auto'
-              : 'Plataforma SaaS para Gestão de Oficinas Mecânicas'}
-          </span>
+          {!isOficinaComum && (
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-dim)' }}>
+              Plataforma SaaS para Gestão de Oficinas Mecânicas
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Tenant Context Indicator + Theme Selector */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+      {/* Actions & User */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         {context && onAbrirAtalhos && (
           <button
             type="button"
             onClick={onAbrirAtalhos}
             className="btn btn-secondary"
-            title="Ver lista de teclas de atalho (F1)"
-            style={{ padding: '7px 11px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+            title="Guia de teclas de atalho (F1)"
+            style={{ padding: '7px 10px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '5px' }}
           >
-            <Keyboard size={14} color="var(--primary)" /> Atalhos (F1)
+            <Keyboard size={15} color="var(--primary)" />
+            <span>F1</span>
           </button>
         )}
-        <ThemeSelector />
+
+        <ThemeSelector compact={isOficinaComum} />
 
         {context && (
           <>
@@ -136,19 +150,19 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onAbrirMinhaOficina}
-                className="btn btn-secondary"
-                title="Dados da Oficina, Logotipo, Usuários e Permissões"
+                className={`btn ${minhaOficinaAtiva ? 'btn-primary' : 'btn-secondary'}`}
+                title="Dados da Oficina, Logotipo, Equipe, Permissões e WhatsApp"
                 style={{
-                  padding: '8px 14px',
-                  fontSize: '0.8rem',
+                  padding: '7px 12px',
+                  fontSize: '0.79rem',
                   fontWeight: 600,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '7px',
+                  gap: '6px',
                 }}
               >
-                <Settings size={15} color="var(--primary)" />
-                Minha Oficina & Equipe
+                <Settings size={15} color={minhaOficinaAtiva ? '#ffffff' : 'var(--primary)'} />
+                Minha Oficina
               </button>
             )}
 
@@ -167,8 +181,8 @@ export const Header: React.FC<HeaderProps> = ({
                     src={context.logoUrl}
                     alt={context.razaoSocialEmpresa}
                     style={{
-                      width: '30px',
-                      height: '30px',
+                      width: '28px',
+                      height: '28px',
                       borderRadius: '8px',
                       objectFit: 'cover',
                       border: '1px solid var(--primary)',
@@ -178,47 +192,57 @@ export const Header: React.FC<HeaderProps> = ({
                   <Building2 size={18} color="var(--primary)" />
                 )}
                 <div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{context.razaoSocialEmpresa}</div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Ambiente Conectado</div>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{context.razaoSocialEmpresa}</div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Ambiente Conectado</div>
                 </div>
               </div>
             )}
 
-            {/* User Info */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                background: 'var(--primary-glow)',
+            {/* User Info (discreto e limpo) */}
+            <div
+              style={{
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--border-subtle)'
-              }}>
-                <User size={17} color="var(--primary)" />
+                gap: '8px',
+                paddingLeft: '8px',
+                borderLeft: '1px solid var(--border-subtle)',
+                marginLeft: '2px',
+              }}
+            >
+              <div
+                title={perfilPrincipal ? `${context.nomeUsuario} (${perfilPrincipal})` : context.nomeUsuario}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  background: 'var(--primary-glow)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1px solid var(--border-subtle)',
+                  flexShrink: 0,
+                }}
+              >
+                <User size={15} color="var(--primary)" />
               </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '0.84rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)' }}>
                   {context.nomeUsuario}
-                  <ShieldCheck size={14} color="var(--accent-green)" />
                 </div>
-                <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
-                  {context.perfis.slice(0, 2).map((p) => (
-                    <span key={p} className="badge badge-purple" style={{ fontSize: '0.62rem', padding: '1px 6px' }}>
-                      {p.replace('_', ' ')}
-                    </span>
-                  ))}
-                </div>
+                {perfilPrincipal && (
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
+                    {perfilPrincipal.toLowerCase()}
+                  </div>
+                )}
               </div>
 
               <button
                 onClick={onLogout}
                 className="btn btn-secondary"
-                title="Encerrar Sessão"
-                style={{ padding: '8px', marginLeft: '4px' }}
+                title="Sair do sistema"
+                style={{ padding: '7px 8px', marginLeft: '2px' }}
               >
-                <LogOut size={16} />
+                <LogOut size={15} />
               </button>
             </div>
           </>

@@ -1,7 +1,26 @@
 import React, { useState } from 'react';
-import { Wrench, AlertCircle, ArrowRight, Image as ImageIcon, Upload } from 'lucide-react';
-import { apiRequest, setStoredToken } from '../api';
+import {
+  Wrench,
+  AlertCircle,
+  ArrowRight,
+  Image as ImageIcon,
+  Upload,
+  Eye,
+  EyeOff,
+  Building2,
+  ArrowLeft,
+} from 'lucide-react';
+import { apiRequest, clearStoredToken, setStoredToken } from '../api';
 import { ThemeSelector } from './ThemeSelector';
+
+interface EmpresaDisponivel {
+  empresaId: string;
+  razaoSocial: string;
+  nomeFantasia?: string | null;
+  unidadeId: string;
+  nomeUnidade: string;
+  perfis: string[];
+}
 
 interface LoginModalProps {
   onLoginSuccess: () => void;
@@ -9,10 +28,16 @@ interface LoginModalProps {
 
 export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
   const [modo, setModo] = useState<'LOGIN' | 'CADASTRO'>('LOGIN');
-  
-  // Login State
-  const [email, setEmail] = useState('admin@vortexauto.com.br');
-  const [senha, setSenha] = useState('admin123');
+
+  // Login State (campos limpos — sem credenciais pré-preenchidas)
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+
+  // Seleção pós-login (exibida SOMENTE se o e-mail tiver vínculo com mais de 1 oficina)
+  const [empresasPendentes, setEmpresasPendentes] = useState<EmpresaDisponivel[]>([]);
+  const [usuarioAutenticadoNome, setUsuarioAutenticadoNome] = useState('');
+  const [selecionandoOficinaId, setSelecionandoOficinaId] = useState<string | null>(null);
   
   // Cadastro State
   const [razaoSocial, setRazaoSocial] = useState('');
@@ -39,6 +64,27 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
     reader.readAsDataURL(file);
   };
 
+  const selecionarOficina = async (emp: EmpresaDisponivel) => {
+    setSelecionandoOficinaId(emp.empresaId);
+    setErrorMsg('');
+
+    const res = await apiRequest('/auth/select-tenant', {
+      method: 'POST',
+      body: JSON.stringify({
+        empresaId: emp.empresaId,
+        unidadeId: emp.unidadeId,
+      }),
+    });
+
+    setSelecionandoOficinaId(null);
+    if (res.sucesso && res.dados?.token) {
+      setStoredToken(res.dados.token);
+      onLoginSuccess();
+    } else {
+      setErrorMsg(res.mensagem || 'Não foi possível acessar a oficina selecionada.');
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -46,16 +92,41 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
 
     const res = await apiRequest('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, senha }),
+      body: JSON.stringify({ email: email.trim(), senha }),
     });
 
     setLoading(false);
-    if (res.sucesso && res.dados?.token) {
+    if (!res.sucesso || !res.dados?.token) {
+      setErrorMsg(res.mensagem || 'E-mail ou senha inválidos.');
+      return;
+    }
+
+    const empresas: EmpresaDisponivel[] = Array.isArray(res.dados.empresasDisponiveis)
+      ? res.dados.empresasDisponiveis
+      : [];
+
+    // 1 oficina vinculada (fluxo padrão 99% dos casos): entra automaticamente
+    if (res.dados.empresaAtivaId) {
       setStoredToken(res.dados.token);
       onLoginSuccess();
-    } else {
-      setErrorMsg(res.mensagem || 'Credenciais inválidas');
+      return;
     }
+
+    if (empresas.length === 1) {
+      setStoredToken(res.dados.token);
+      await selecionarOficina(empresas[0]);
+      return;
+    }
+
+    // Múltiplas oficinas vinculadas ao mesmo e-mail: seleção segura pós-autenticação
+    if (empresas.length > 1) {
+      setStoredToken(res.dados.token);
+      setUsuarioAutenticadoNome(res.dados.usuario?.nome || email.trim());
+      setEmpresasPendentes(empresas);
+      return;
+    }
+
+    setErrorMsg('Este usuário não possui nenhuma oficina ativa vinculada. Contate o administrador.');
   };
 
   const handleCadastro = async (e: React.FormEvent) => {
@@ -127,52 +198,54 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
           </p>
         </div>
 
-        {/* Tabs */}
-        <div style={{
-          display: 'flex',
-          background: 'var(--bg-subtle)',
-          padding: '4px',
-          borderRadius: 'var(--radius-sm)',
-          marginBottom: '24px',
-          border: '1px solid var(--border-subtle)',
-        }}>
-          <button
-            type="button"
-            onClick={() => { setModo('LOGIN'); setErrorMsg(''); }}
-            style={{
-              flex: 1,
-              padding: '8px',
-              border: 'none',
-              borderRadius: '6px',
-              background: modo === 'LOGIN' ? 'var(--primary-glow)' : 'transparent',
-              color: modo === 'LOGIN' ? 'var(--primary)' : 'var(--text-muted)',
-              fontWeight: 600,
-              cursor: 'pointer',
-              fontSize: '0.86rem',
-              transition: 'all 0.2s',
-            }}
-          >
-            Acessar Oficina
-          </button>
-          <button
-            type="button"
-            onClick={() => { setModo('CADASTRO'); setErrorMsg(''); }}
-            style={{
-              flex: 1,
-              padding: '8px',
-              border: 'none',
-              borderRadius: '6px',
-              background: modo === 'CADASTRO' ? 'var(--primary-glow)' : 'transparent',
-              color: modo === 'CADASTRO' ? 'var(--primary)' : 'var(--text-muted)',
-              fontWeight: 600,
-              cursor: 'pointer',
-              fontSize: '0.86rem',
-              transition: 'all 0.2s',
-            }}
-          >
-            Cadastrar Nova Oficina
-          </button>
-        </div>
+        {/* Tabs (ocultas durante a seleção pós-login de oficina) */}
+        {empresasPendentes.length === 0 && (
+          <div style={{
+            display: 'flex',
+            background: 'var(--bg-subtle)',
+            padding: '4px',
+            borderRadius: 'var(--radius-sm)',
+            marginBottom: '24px',
+            border: '1px solid var(--border-subtle)',
+          }}>
+            <button
+              type="button"
+              onClick={() => { setModo('LOGIN'); setErrorMsg(''); }}
+              style={{
+                flex: 1,
+                padding: '8px',
+                border: 'none',
+                borderRadius: '6px',
+                background: modo === 'LOGIN' ? 'var(--primary-glow)' : 'transparent',
+                color: modo === 'LOGIN' ? 'var(--primary)' : 'var(--text-muted)',
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                transition: 'all 0.2s',
+              }}
+            >
+              Acessar Oficina
+            </button>
+            <button
+              type="button"
+              onClick={() => { setModo('CADASTRO'); setErrorMsg(''); }}
+              style={{
+                flex: 1,
+                padding: '8px',
+                border: 'none',
+                borderRadius: '6px',
+                background: modo === 'CADASTRO' ? 'var(--primary-glow)' : 'transparent',
+                color: modo === 'CADASTRO' ? 'var(--primary)' : 'var(--text-muted)',
+                fontWeight: 600,
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                transition: 'all 0.2s',
+              }}
+            >
+              Cadastrar Nova Oficina
+            </button>
+          </div>
+        )}
 
         {errorMsg && (
           <div style={{
@@ -190,13 +263,98 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
           </div>
         )}
 
-        {modo === 'LOGIN' ? (
+        {empresasPendentes.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ marginBottom: '4px' }}>
+              <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                Olá, {usuarioAutenticadoNome}
+              </div>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                Seu login possui acesso a mais de uma oficina. Escolha qual deseja abrir:
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
+              {empresasPendentes.map((emp) => {
+                const carregandoEste = selecionandoOficinaId === emp.empresaId;
+                return (
+                  <button
+                    key={`${emp.empresaId}-${emp.unidadeId}`}
+                    type="button"
+                    disabled={Boolean(selecionandoOficinaId)}
+                    onClick={() => selecionarOficina(emp)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-subtle)',
+                      cursor: selecionandoOficinaId ? 'wait' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      color: 'var(--text-main)',
+                      transition: 'border-color 0.15s',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '9px',
+                          background: 'var(--primary-glow)',
+                          color: 'var(--primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Building2 size={18} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {emp.nomeFantasia || emp.razaoSocial}
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Unidade: {emp.nomeUnidade}
+                        </div>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--primary)', flexShrink: 0 }}>
+                      {carregandoEste ? 'Abrindo...' : <ArrowRight size={16} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                clearStoredToken();
+                setEmpresasPendentes([]);
+                setSenha('');
+                setErrorMsg('');
+              }}
+              className="btn btn-secondary"
+              style={{ width: '100%', padding: '9px', marginTop: '4px', fontSize: '0.82rem' }}
+            >
+              <ArrowLeft size={14} /> Usar outra conta
+            </button>
+          </div>
+        ) : modo === 'LOGIN' ? (
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
               <label className="input-label">E-mail de Acesso</label>
               <input
                 type="email"
                 required
+                autoFocus
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="input-field"
@@ -206,37 +364,49 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onLoginSuccess }) => {
 
             <div>
               <label className="input-label">Senha</label>
-              <input
-                type="password"
-                required
-                value={senha}
-                onChange={(e) => setSenha(e.target.value)}
-                className="input-field"
-                placeholder="••••••••"
-              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  type={mostrarSenha ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  className="input-field"
+                  placeholder="Digite sua senha"
+                  style={{ paddingRight: '42px' }}
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setMostrarSenha((v) => !v)}
+                  title={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                  style={{
+                    position: 'absolute',
+                    right: '10px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  {mostrarSenha ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
               className="btn btn-primary"
-              style={{ width: '100%', padding: '12px', marginTop: '8px' }}
+              style={{ width: '100%', padding: '12px', marginTop: '6px' }}
             >
               {loading ? 'Autenticando...' : 'Entrar no Sistema'} <ArrowRight size={16} />
             </button>
-
-            <div style={{
-              background: 'rgba(14, 165, 233, 0.08)',
-              border: '1px solid rgba(14, 165, 233, 0.2)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '10px 14px',
-              fontSize: '0.78rem',
-              color: 'var(--text-muted)',
-              textAlign: 'center',
-              marginTop: '10px'
-            }}>
-              💡 <strong>Ambiente Demonstrativo Local:</strong> As credenciais do administrador da oficina modelo já vêm pré-preenchidas.
-            </div>
           </form>
         ) : (
           <form onSubmit={handleCadastro} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

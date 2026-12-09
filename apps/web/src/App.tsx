@@ -18,7 +18,6 @@ import {
   Crown,
   LayoutDashboard,
   BookOpen,
-  Building2,
   Keyboard,
   X,
 } from 'lucide-react';
@@ -202,6 +201,7 @@ const AppContent: React.FC = () => {
         onAbrirAtalhos={() => setModalAtalhos(true)}
         onAbrirGestaoOficinas={isSuperAdmin ? () => setAbaAtiva('SUPER_ADMIN_OFICINAS') : undefined}
         onAbrirMinhaOficina={podeGerenciarOficina ? () => setAbaAtiva('MINHA_OFICINA') : undefined}
+        minhaOficinaAtiva={abaAtiva === 'MINHA_OFICINA'}
       />
 
       <main style={{ flex: 1, padding: '0 24px 32px 24px', maxWidth: '1440px', width: '100%', margin: '0 auto' }}>
@@ -277,30 +277,32 @@ const AppContent: React.FC = () => {
           </>
         )}
 
-        {/* Navegação Principal Limpa e Fluida */}
+        {/* Navegação Principal Limpa e Enxuta */}
         <div
           style={{
             display: 'flex',
-            gap: '8px',
+            gap: '6px',
             borderBottom: '1px solid var(--border-subtle)',
-            paddingBottom: '12px',
-            marginBottom: '20px',
+            paddingBottom: '10px',
+            marginBottom: '16px',
             overflowX: 'auto',
           }}
         >
           <button
             onClick={() => setAbaAtiva('DASHBOARD')}
             className={`btn ${abaAtiva === 'DASHBOARD' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
           >
-            <LayoutDashboard size={16} /> Início
+            <LayoutDashboard size={15} /> Início
           </button>
 
           {isAbaPermitida('ATENDIMENTOS') && (
             <button
               onClick={() => setAbaAtiva('ATENDIMENTOS')}
               className={`btn ${abaAtiva === 'ATENDIMENTOS' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <ClipboardList size={16} /> Atendimentos (Kanban)
+              <ClipboardList size={15} /> Pátio (Kanban)
             </button>
           )}
 
@@ -308,8 +310,9 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('ORDENS_SERVICO')}
               className={`btn ${abaAtiva === 'ORDENS_SERVICO' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Wrench size={16} /> Ordens de Serviço
+              <Wrench size={15} /> Ordens de Serviço
             </button>
           )}
 
@@ -317,28 +320,30 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('FINANCEIRO')}
               className={`btn ${abaAtiva === 'FINANCEIRO' ? 'btn-primary' : 'btn-secondary'}`}
-              title="Atalho: F9"
+              title="Financeiro & Cobranças (Atalho: F9)"
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <DollarSign size={16} /> Financeiro <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F9)</span>
+              <DollarSign size={15} /> Financeiro
             </button>
           )}
 
-          {/* Cadastros de Fácil Localização: Serviços, Clientes+Veículos e Peças (em todos os planos!) */}
           <button
             onClick={() => setAbaAtiva('CATALOGO_SERVICOS')}
             className={`btn ${abaAtiva === 'CATALOGO_SERVICOS' ? 'btn-primary' : 'btn-secondary'}`}
-            title="Atalho: F7"
+            title="Catálogo de Serviços (Atalho: F7)"
+            style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
           >
-            <BookOpen size={16} /> Serviços <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F7)</span>
+            <BookOpen size={15} /> Serviços
           </button>
 
           {isAbaPermitida('CLIENTES_VEICULOS') && (
             <button
               onClick={() => setAbaAtiva('CLIENTES_VEICULOS')}
               className={`btn ${abaAtiva === 'CLIENTES_VEICULOS' ? 'btn-primary' : 'btn-secondary'}`}
-              title="Atalho: F6"
+              title="Clientes & Veículos (Atalho: F6)"
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Car size={16} /> Clientes & Veículos <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F6)</span>
+              <Car size={15} /> Clientes
             </button>
           )}
 
@@ -346,10 +351,10 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('ESTOQUE')}
               className={`btn ${abaAtiva === 'ESTOQUE' ? 'btn-primary' : 'btn-secondary'}`}
-              title="Atalho: F8"
+              title={planoAtivo === 'BASICO' ? 'Cadastro de Peças (Atalho: F8)' : 'Estoque & Peças (Atalho: F8)'}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Package size={16} /> {planoAtivo === 'BASICO' ? 'Peças' : 'Estoque & Peças'}{' '}
-              <span style={{ opacity: 0.65, fontSize: '0.7rem' }}>(F8)</span>
+              <Package size={15} /> {planoAtivo === 'BASICO' ? 'Peças' : 'Estoque'}
             </button>
           )}
 
@@ -357,8 +362,9 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('COMPRAS_MRP')}
               className={`btn ${abaAtiva === 'COMPRAS_MRP' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <ShoppingCart size={16} /> Compras & MRP
+              <ShoppingCart size={15} /> Compras
             </button>
           )}
 
@@ -366,8 +372,9 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('VENDAS_BALCAO')}
               className={`btn ${abaAtiva === 'VENDAS_BALCAO' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Store size={16} /> Vendas Balcão
+              <Store size={15} /> Balcão
             </button>
           )}
 
@@ -375,28 +382,20 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('RELATORIOS')}
               className={`btn ${abaAtiva === 'RELATORIOS' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <TrendingUp size={16} /> Relatórios & BI
+              <TrendingUp size={15} /> Relatórios
             </button>
           )}
 
-          {/* Acesso aos Dados da Oficina & Usuários/Permissões (Disponível em todos os planos mediante perfil) */}
-          {podeGerenciarOficina && (
-            <button
-              onClick={() => setAbaAtiva('MINHA_OFICINA')}
-              className={`btn ${abaAtiva === 'MINHA_OFICINA' ? 'btn-primary' : 'btn-secondary'}`}
-            >
-              <Building2 size={16} /> Minha Oficina & Equipe
-            </button>
-          )}
-
-          {/* Abas técnicas visíveis apenas para SuperAdmin ou Plano Avançado */}
+          {/* Abas técnicas visíveis apenas para SuperAdmin */}
           {isSuperAdmin && isAbaPermitida('JORNADA') && (
             <button
               onClick={() => setAbaAtiva('JORNADA')}
               className={`btn ${abaAtiva === 'JORNADA' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Layers size={16} /> Jornada
+              <Layers size={15} /> Jornada
             </button>
           )}
 
@@ -404,8 +403,9 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('AUDITORIA')}
               className={`btn ${abaAtiva === 'AUDITORIA' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <ShieldAlert size={16} /> Auditoria
+              <ShieldAlert size={15} /> Auditoria
             </button>
           )}
 
@@ -413,8 +413,9 @@ const AppContent: React.FC = () => {
             <button
               onClick={() => setAbaAtiva('SISTEMA')}
               className={`btn ${abaAtiva === 'SISTEMA' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '7px 13px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
             >
-              <Server size={16} /> Arquitetura
+              <Server size={15} /> Arquitetura
             </button>
           )}
 
@@ -423,6 +424,9 @@ const AppContent: React.FC = () => {
               onClick={() => setAbaAtiva('SUPER_ADMIN_OFICINAS')}
               className={`btn ${abaAtiva === 'SUPER_ADMIN_OFICINAS' ? 'btn-primary' : 'btn-secondary'}`}
               style={{
+                padding: '7px 13px',
+                fontSize: '0.84rem',
+                whiteSpace: 'nowrap',
                 border:
                   abaAtiva === 'SUPER_ADMIN_OFICINAS'
                     ? '1px solid var(--accent-amber)'
@@ -430,7 +434,7 @@ const AppContent: React.FC = () => {
                 color: abaAtiva === 'SUPER_ADMIN_OFICINAS' ? '#ffffff' : 'var(--accent-amber)',
               }}
             >
-              <Crown size={16} /> Oficinas & Planos (SaaS)
+              <Crown size={15} /> Oficinas & Planos
             </button>
           )}
         </div>

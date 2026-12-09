@@ -31,10 +31,10 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ compact = false })
         className="btn btn-secondary"
         title="Selecionar Tema Visual da Oficina"
         style={{
-          padding: compact ? '7px 12px' : '8px 14px',
+          padding: compact ? '7px 10px' : '8px 14px',
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
+          gap: compact ? '6px' : '8px',
           fontSize: '0.8rem',
           borderRadius: 'var(--radius-md)',
           border: '1px solid var(--border-subtle)',
@@ -43,15 +43,15 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ compact = false })
         }}
       >
         {infoTema.esquema === 'light' ? (
-          <Sun size={16} color="var(--primary)" />
+          <Sun size={15} color="var(--primary)" />
         ) : (
-          <Moon size={16} color="var(--primary)" />
+          <Moon size={15} color="var(--primary)" />
         )}
-        <span style={{ fontWeight: 600 }}>{infoTema.nome}</span>
+        {!compact && <span style={{ fontWeight: 600 }}>{infoTema.nome}</span>}
         <span
           style={{
-            width: '10px',
-            height: '10px',
+            width: '9px',
+            height: '9px',
             borderRadius: '50%',
             background: infoTema.coresPreview.destaque,
             border: '1px solid var(--border-subtle)',
